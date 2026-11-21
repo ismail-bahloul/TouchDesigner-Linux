@@ -81,12 +81,16 @@ def main():
         return
 
     # ── Container mode (Distrobox) ──
+    # The marker left by a container install makes every later command re-enter
+    # the container by itself: `td-install update` is `--container update` there.
     if args.container_remove:
         from td_lib.container import confirm_remove_container
 
         sys.exit(confirm_remove_container(non_interactive=args.non_interactive))
 
-    if args.container or args.container_create:
+    from td_lib.container import is_container_install
+
+    if args.container or args.container_create or is_container_install():
         from td_lib.container import bootstrap_container, is_inside_distrobox
 
         rc = bootstrap_container(recreate=args.container_create)

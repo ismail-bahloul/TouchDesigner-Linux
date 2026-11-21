@@ -10,6 +10,12 @@ All notable changes to this project are documented here.
   Soda Wine 9 (default) or the experimental Proton 11. `--runner` still skips the
   question, an existing prefix keeps its runner, and headless / non-interactive
   installs (including the one-liner) still get Soda.
+- `td-install` is now on the `PATH` after the first install: `~/.local/bin/td-install`,
+  next to the `touchdesigner` command (the docs already told users to run it, and the
+  script only lived in the cached clone, `~/.local/share/touchdesigner-linux/source/`,
+  #36). A container install also leaves a marker, so `td-install update` re-enters the
+  container by itself instead of needing `--container` every time; removing the
+  container clears the marker.
 
 ## [1.9.0] - 2026-11-20
 

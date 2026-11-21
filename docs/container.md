@@ -55,6 +55,12 @@ td-install --container-create install
 td-install --container-remove
 ```
 
+Once installed, `td-install` (the command in `~/.local/bin/`) re-enters the
+container by itself, so `--container` becomes optional: `td-install update`
+does the same as `td-install --container update`. The launcher behaves the
+same way. If the container was removed with `--container-remove`, the next
+`td-install install` recreates it.
+
 The container is named `touchdesigner-linux` and uses `ubuntu:24.04` by
 default. Both are overridable:
 

@@ -243,6 +243,12 @@ def run_install(args):
     print_hr()
     ver_str = f" {td_version}" if td_version else ""
     success(f"TouchDesigner{ver_str} installation complete")
+    # Remember the container so later `td-install` runs on the host re-enter it
+    # on their own instead of needing --container every time.
+    if not args.dry_run and is_container_mode():
+        from .container import mark_container_install
+
+        mark_container_install()
     print()
     info("Launch TouchDesigner from your desktop shortcut or application menu.")
     info("Or run: touchdesigner  (or ~/.local/bin/launch-touchdesigner.sh)")

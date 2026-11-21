@@ -45,6 +45,12 @@ NVIDIA_DISABLED = os.environ.get("TD_CONTAINER_NO_NVIDIA") == "1"
 # signal (also used by distrobox's own init scripts).
 _INSIDE_VAR = "DISTROBOX_ENTER_PATH"
 
+# Remembers that an install was done inside the container. Written at the end
+# of a container install and read by td-install on the host, which then
+# re-enters the container by itself (no --container to remember) and can
+# recreate it if it was removed.
+_MARKER_NAME = ".container-mode"
+
 
 def is_inside_distrobox() -> bool:
     """True when the current process runs inside a distrobox container."""
@@ -54,6 +60,39 @@ def is_inside_distrobox() -> bool:
 def is_container_mode() -> bool:
     """True when this install is managed by a container (launcher shim etc.)."""
     return is_inside_distrobox() or bool(os.environ.get("TD_CONTAINER_MODE"))
+
+
+def marker_path() -> str:
+    """Path of the container marker, honouring TD_BASE_DIR."""
+    base = os.environ.get("TD_BASE_DIR") or os.path.expanduser(
+        "~/.local/share/touchdesigner-linux"
+    )
+    return os.path.join(base, _MARKER_NAME)
+
+
+def is_container_install() -> bool:
+    """True when this install was done inside a container (marker present)."""
+    return os.path.isfile(marker_path())
+
+
+def mark_container_install() -> None:
+    """Record that the install lives inside the container."""
+    path = marker_path()
+    ensure_dir(os.path.dirname(path))
+    try:
+        with open(path, "w") as f:
+            f.write(f"{CONTAINER_NAME}\n")
+    except OSError:
+        pass
+
+
+def unmark_container_install() -> None:
+    path = marker_path()
+    if os.path.isfile(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def find_distrobox() -> str | None:
@@ -204,7 +243,10 @@ def confirm_remove_container(non_interactive: bool = False) -> int:
         if confirm not in ("y", "yes"):
             info("Container removal cancelled")
             return 0
-    return remove_container()
+    rc = remove_container()
+    if rc == 0:
+        unmark_container_install()
+    return rc
 
 
 def noexec_mount(path: str | None = None) -> bool:

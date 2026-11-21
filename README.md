@@ -66,6 +66,11 @@ for what works and what doesn't.
 - **Update** -> Run the installer and choose **2. Update**
 - **Uninstall** -> Run the installer and choose **3. Uninstall**
 
+After the first install, the installer itself is available as `td-install`
+(a wrapper in `~/.local/bin/`, next to the `touchdesigner` command), so there
+is nothing to re-download: `td-install`, `td-install --update`,
+`td-install --diagnose`, `td-install --uninstall`.
+
 Regenerates launcher, winetricks, DXVK, and UI fixes. No need to reinstall TD or recreate the Wine prefix.
 
 **Note:** a full uninstall removes everything, including your TouchDesigner license activation (`ins*.dat`) - you will need to re-enter your license key after reinstalling. The uninstaller warns you before deleting it.
@@ -121,8 +126,10 @@ See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large)
 | Path | Description |
 | --- | --- |
 | `~/.local/bin/touchdesigner` | Terminal command (launch TD, open `.toe` files) |
+| `~/.local/bin/td-install` | Installer command (update, uninstall, `--diagnose`, `--dpi`, ...) |
 | `~/.local/bin/launch-touchdesigner.sh` | Launcher script |
 | `~/.local/share/touchdesigner-linux/` | Base directory (runner, prefix, assets) |
+| `~/.local/share/touchdesigner-linux/source/` | Installer checkout that `td-install` runs |
 | `~/.local/share/touchdesigner-linux/prefix/` | Wine prefix |
 | `~/.local/share/touchdesigner-linux/backups/` | Auto-backups of patched `.toe` files |
 

@@ -6,7 +6,11 @@ import shutil
 import subprocess
 
 from . import __version__
-from .launcher import LAUNCHER_PATH
+from .launcher import (
+    LAUNCHER_PATH,
+    TD_INSTALL_COMMAND,
+    is_installer_command,
+)
 from .touchdesigner import detect_version_from_exe, discover_installed_versions
 from .utils import (
     TD_BASE_DIR,
@@ -122,6 +126,11 @@ def uninstall_everything() -> None:
     if os.path.islink(td_cmd) and os.path.realpath(td_cmd) == LAUNCHER_PATH:
         safe_rm(td_cmd)
         success(f"Command removed: {td_cmd}")
+
+    # Remove the `td-install` command wrapper (only if it is ours)
+    if is_installer_command(TD_INSTALL_COMMAND):
+        safe_rm(TD_INSTALL_COMMAND)
+        success(f"Command removed: {TD_INSTALL_COMMAND}")
 
     info("Removing desktop shortcuts...")
     for d in [DESKTOP_DIR, APPLICATIONS_DIR]:

@@ -292,6 +292,51 @@ def test_bare_action_translation():
     check("empty argv untouched", mod.translate_action_arg([]) == [])
 
 
+def test_container_auto_bootstrap():
+    print("\n\u2500\u2500 td-install auto container re-entry \u2500\u2500")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    from td_lib import container
+
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    loader = SourceFileLoader(
+        "td_install_script_auto", os.path.join(repo, "td-install")
+    )
+    spec = importlib.util.spec_from_loader("td_install_script_auto", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+
+    saved_argv = sys.argv
+    saved_marker = container.is_container_install
+    saved_bootstrap = container.bootstrap_container
+    saved_update = mod.run_update
+    calls = []
+    try:
+        sys.argv = ["td-install", "--update", "-n"]
+        mod.run_update = lambda args: calls.append("update")
+
+        # A native install must not bootstrap
+        container.is_container_install = lambda: False
+        container.bootstrap_container = lambda recreate=False: 7
+        mod.main()
+        check("native install does not re-enter", calls == ["update"])
+
+        # A container install re-enters on its own (no --container given)
+        container.is_container_install = lambda: True
+        try:
+            mod.main()
+            code = None
+        except SystemExit as e:
+            code = e.code
+        check("marked install bootstraps automatically", code == 7)
+    finally:
+        sys.argv = saved_argv
+        mod.run_update = saved_update
+        container.is_container_install = saved_marker
+        container.bootstrap_container = saved_bootstrap
+
+
 # =============================================================================
 #  Container module
 # =============================================================================
@@ -300,6 +345,26 @@ def test_bare_action_translation():
 def test_container_module():
     print("\n\u2500\u2500 Container module \u2500\u2500")
     from td_lib import container
+
+    # Marker: a container install is remembered across runs
+    tmp = tempfile.mkdtemp()
+    old_base = os.environ.get("TD_BASE_DIR")
+    os.environ["TD_BASE_DIR"] = tmp
+    try:
+        check("no marker by default", not container.is_container_install())
+        container.mark_container_install()
+        check("marker written", os.path.isfile(os.path.join(tmp, ".container-mode")))
+        check("marker detected", container.is_container_install())
+        with open(os.path.join(tmp, ".container-mode")) as f:
+            check("marker names the container", f.read().strip() == container.CONTAINER_NAME)
+        container.unmark_container_install()
+        check("marker removed", not container.is_container_install())
+    finally:
+        if old_base is None:
+            os.environ.pop("TD_BASE_DIR", None)
+        else:
+            os.environ["TD_BASE_DIR"] = old_base
+        safe_rm(tmp)
 
     check("container module importable", True)
     check("CONTAINER_NAME non-empty", bool(container.CONTAINER_NAME))
@@ -1281,6 +1346,110 @@ def test_touchdesigner_command():
             os.symlink(target_before, TD_COMMAND)
         else:
             safe_rm(TD_COMMAND)
+
+
+# =============================================================================
+#  td-install command wrapper
+# =============================================================================
+
+
+def test_installer_command():
+    print("\n\u2500\u2500 td-install command wrapper \u2500\u2500")
+    import contextlib
+    import io
+
+    from td_lib import launcher
+
+    tmp = tempfile.mkdtemp()
+    fake = os.path.join(tmp, "td-install")
+    with open(fake, "w") as f:
+        f.write("#!/bin/sh\necho fake\n")
+    os.chmod(fake, 0o755)
+    command = os.path.join(tmp, "bin", "td-install")
+
+    saved = (
+        sys.argv,
+        launcher.TD_INSTALL_COMMAND,
+        launcher.LAUNCHER_PATH,
+        launcher.TD_COMMAND,
+        launcher.TD_BASE_DIR,
+    )
+    old_mode = os.environ.pop("TD_CONTAINER_MODE", None)
+    try:
+        launcher.TD_INSTALL_COMMAND = command
+
+        # Not started as td-install (tests, python -m): nothing is created
+        sys.argv = ["pytest"]
+        check(
+            "no command when not run as td-install",
+            launcher.create_installer_command() is None,
+        )
+        check("no file created", not os.path.lexists(command))
+
+        # Started as td-install: a wrapper lands next to `touchdesigner`
+        sys.argv = [fake]
+        check("wrapper created", launcher.create_installer_command() == command)
+        check("wrapper is executable", os.access(command, os.X_OK))
+        with open(command) as f:
+            content = f.read()
+        check("wrapper runs td-install", f'exec {fake} "$@"' in content)
+        check("wrapper is recognisably ours", launcher.is_installer_command(command))
+        check("wrapper is valid bash", subprocess.run(["bash", "-n", command]).returncode == 0)
+        check("wrapper runs the installer directly", "distrobox enter" not in content)
+
+        # Re-running is idempotent (it replaces our own file)
+        check("re-run keeps the wrapper", launcher.create_installer_command() == command)
+
+        # Inside a container the script can sit on a container-only path
+        # (distrobox enter -- /usr/bin/td-install): prefer the shared clone.
+        os.environ["TD_CONTAINER_MODE"] = "1"
+        outside = os.path.join(tmp, "usr", "bin")
+        os.makedirs(outside)
+        outside_script = os.path.join(outside, "td-install")
+        shutil.copy2(fake, outside_script)
+        cached = os.path.join(tmp, "base", "source", "td-install")
+        os.makedirs(os.path.dirname(cached))
+        with open(cached, "w") as f:
+            f.write("#!/bin/sh\n")
+        launcher.TD_BASE_DIR = os.path.join(tmp, "base")
+        sys.argv = [outside_script]
+        check(
+            "container-only path falls back to the shared clone",
+            launcher.installer_command_target() == os.path.realpath(cached),
+        )
+        os.environ.pop("TD_CONTAINER_MODE", None)
+
+        # The launcher generation installs it too (integration)
+        launcher.LAUNCHER_PATH = os.path.join(tmp, "launch-touchdesigner.sh")
+        launcher.TD_COMMAND = os.path.join(tmp, "touchdesigner")
+        safe_rm(command)
+        sys.argv = [fake]
+        with contextlib.redirect_stdout(io.StringIO()):
+            launcher.create_launcher_script()
+        check("launcher creation installs the command", os.path.isfile(command))
+
+        # A foreign file must NOT be clobbered
+        safe_rm(command)
+        with open(command, "w") as f:
+            f.write("#!/bin/sh\necho foreign\n")
+        check("foreign file not clobbered", launcher.create_installer_command() is None)
+        with open(command) as f:
+            check(
+                "foreign content kept",
+                f.read().startswith("#!/bin/sh\necho foreign"),
+            )
+        check("foreign file is not ours", not launcher.is_installer_command(command))
+    finally:
+        (
+            sys.argv,
+            launcher.TD_INSTALL_COMMAND,
+            launcher.LAUNCHER_PATH,
+            launcher.TD_COMMAND,
+            launcher.TD_BASE_DIR,
+        ) = saved
+        if old_mode is not None:
+            os.environ["TD_CONTAINER_MODE"] = old_mode
+        safe_rm(tmp)
 
 
 # =============================================================================
@@ -2625,6 +2794,7 @@ def main():
     test_cli_args()
     test_container_cli_args()
     test_bare_action_translation()
+    test_container_auto_bootstrap()
     test_container_module()
     test_dry_run()
     test_safe_rm()
@@ -2654,6 +2824,7 @@ def main():
     test_launcher_script()
     test_launcher_container_shim()
     test_touchdesigner_command()
+    test_installer_command()
     test_pip_module()
     test_codemeter_module()
     test_codemeter_install_runtime()
