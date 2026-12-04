@@ -44,24 +44,4 @@ jobs:
         if: steps.bump.outputs.changed == 'true'
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-        run: |
-          set -eu
-          if [ -z "${AUR_SSH_KEY:-}" ]; then
-            echo "AUR_SSH_KEY secret is not set; skipping AUR push."
-            exit 0
-          fi
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur
-          chmod 600 ~/.ssh/aur
-          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null || true
-          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          git clone ssh://aur@aur.archlinux.org/touchdesigner-linux.git /tmp/aur
-          cp dist/arch/PKGBUILD /tmp/aur/PKGBUILD
-          cp dist/arch/.SRCINFO /tmp/aur/.SRCINFO
-          pkgver=$(grep -m1 '^pkgver=' /tmp/aur/PKGBUILD | cut -d= -f2)
-          pkgrel=$(grep -m1 '^pkgrel=' /tmp/aur/PKGBUILD | cut -d= -f2)
-          cd /tmp/aur
-          git add PKGBUILD .SRCINFO
-          git -c user.name="Iswad" -c user.email="iswad@archlinux.org" \
-            commit -m "upgpkg: touchdesigner-linux ${pkgver}-${pkgrel}"
-          git push
+        run: .github/scripts/aur_push.sh

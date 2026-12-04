@@ -1,0 +1,55 @@
+name: aur
+
+# Publishes the AUR package when a GitHub release is published. bump-td.yml
+# only pushes to the AUR when TouchDesigner itself changes, so before this
+# a new version of the tool never reached the AUR on its own (1.9.0 was missed).
+#
+# Pre-releases (such as `runner-assets`) are ignored. Requires the repository
+# secret `AUR_SSH_KEY`; without it the push is skipped.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.9.1)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  aur:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # The workflow's own checkout provides the push script; the tag's
+      # checkout provides what gets published. Older tags predate the script.
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: release
+
+      - name: Check the PKGBUILD matches the tag
+        working-directory: release
+        run: |
+          pkgver=$(grep -m1 '^pkgver=' dist/arch/PKGBUILD | cut -d= -f2)
+          if [ "v${pkgver}" != "$TAG" ]; then
+            echo "PKGBUILD says pkgver=${pkgver} but the tag is ${TAG}; not publishing."
+            exit 1
+          fi
+
+      - name: Run static tests
+        working-directory: release
+        run: python3 tests/test_static.py
+
+      - name: Push to AUR
+        working-directory: release
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: ../.github/scripts/aur_push.sh
