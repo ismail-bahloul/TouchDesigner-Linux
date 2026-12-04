@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-04
+
 ### Added
 
 - An interactive `td-install` on a fresh prefix now asks which runner to install:
