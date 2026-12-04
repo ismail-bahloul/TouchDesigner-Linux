@@ -343,6 +343,15 @@ This workaround adds an extra state transition (Iconic → Withdrawn → Normal)
 
 **Verdict (2026-08):** Wine 11 remains unusable for TD until the DWrite font-enumeration loop is fixed upstream. Stick with Soda 9.0-1. **Superseded 2026-09:** the loop is fixed by the DWrite patch in DAW-GE-Proton11-6c (see the update at the top); upstreaming to GE-Proton is in progress.
 
+**Retested 2026-12 (soda-11.0-10, latest stable, and soda-11.0-39-experimental):** still not usable, same DWrite bug. Clean install with the real `td-install` (only change: `bin/wine64` linked to `bin/wine`, since Soda 11 is WoW64 and ships no `wine64`), TD 2025.33230:
+
+| Build | Default | With `MIMALLOC_DISABLE_REDIRECT=1` |
+|-------|---------|------------------------------------|
+| soda-11.0-10 | Crashes in `mimalloc.dll` about 15 s in, still on the splash | Gets to loading `NewProject.toe`, then "Fatal Error": access violation in `ntdll` heap code called from `DWrite.dll` |
+| soda-11.0-39-experimental | Stuck on the splash at `NewProject.toe`, one core busy (the loop) | Same "Fatal Error", access violation inside `DWrite.dll` |
+
+The install itself goes through (winetricks, DXVK, fonts, IDS patch). What blocks is DWrite while TD loads its first project, so Soda 11 needs KitsuneDev's DWrite fix before it can replace Soda 9.
+
 **GE-Proton11-5 (Wine 11 Staging) was also tested (2026-08):** identical busy loop at the splash screen. Unpatched Wine 11 builds loop. The DWrite patch in DAW-GE-Proton11-6c fixes it (see the 2026-09 update at the top). The only other newer-than-9 runner that works is GE-Proton10-34 (Wine 10).
 
 ### Download

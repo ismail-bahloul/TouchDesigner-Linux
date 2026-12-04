@@ -14,7 +14,7 @@ Currently locked to **Soda Wine 9.0-1** - still the recommended default. See [`d
 **Key findings:**
 - **Wine 9.x** (Soda, TkG, vanilla) → fully compatible
 - **Wine 10.x** (GE-Proton10) → works with `wine_ui_fixes.tox` but fonts need correction
-- **Wine 11.x** → unpatched builds hang at the splash (DWrite font-enumeration loop)
+- **Wine 11.x** → unpatched builds hang at the splash (DWrite font-enumeration loop). Still true for Soda 11 (11.0-10 stable and 11.0-39 experimental, retested 2026-12)
 - **Wine 11.x + DWrite fix** (`DAW-GE-Proton11-6c` via UMU) → ✅ works, GPU acceleration. Text renders, but `wine_ui_fixes.tox` is still needed (descenders are clipped in Bitmap-mode UI text; checked with before/after screenshots, 2026-11). The fix is being upstreamed to GE-Proton.
 - **Reason:** Soda disables Wine Staging patches (`_use_staging="false"`). Staging introduced the DWrite/mimalloc bug in Wine 10; the Wine 11 DWrite loop is fixed by KitsuneDev's patch.
 
