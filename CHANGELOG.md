@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-06
+
 ### Fixed
 
 - **TouchDesigner 2025.33500 (the current "Latest stable") failed to install** with
