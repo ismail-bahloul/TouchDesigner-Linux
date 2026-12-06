@@ -50,7 +50,7 @@ creates the `touchdesigner-linux` container for you. See
 [docs/container.md](docs/container.md) for how it works, GPU notes and
 limitations.
 
-**Experimental Proton runner** (NVIDIA CUDA TOPs, CodeMeter service):
+**Experimental Proton runner** (NVIDIA CUDA, Flex and Flow TOPs, CodeMeter service):
 ```bash
 curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --runner proton11
 ```

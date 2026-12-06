@@ -84,8 +84,9 @@ umu-run "$WINEPREFIX/pfx/drive_c/Program Files/Derivative/TouchDesigner/bin/Touc
   method lose the bottom of their glyphs; switching them to Scalable (what the `.tox` does)
   fixes it. Checked with before/after screenshots on TD 2025.33230 (2026-11).
 - NVIDIA TOPs: Background, Denoise, Upscaler, RTX Video and Video Stream In/Out work with a
-  patched nvcuda and NVENC bridge and the NVIDIA Video Effects SDK runtime (see issue #31). Flow, Flex and
-  Web Render still don't.
+  patched nvcuda and NVENC bridge and the NVIDIA Video Effects SDK runtime (see issue #31). Flow and Flex
+  need three more patches (DXVK, dxvk-nvapi, Wine), which `--runner proton11` installs. Web Render
+  still doesn't work.
 
 
 ## Experimental: `td-install --runner proton11`
@@ -120,6 +121,9 @@ option, so this is for the curl installer.
 - Optionally NVIDIA's **Video Effects SDK** runtime (0.7.6), downloaded from NVIDIA for your GPU
   generation (RTX 20 / 30 / 40 / 50 series, checksum pinned). The NVIDIA Background, Denoise and
   Upscaler TOPs need it; it is not a Wine thing, Windows needs it too.
+- On an NVIDIA GPU: patched **DXVK** (`d3d11`, `dxgi`), **dxvk-nvapi** and **Wine** (`win32u.so`,
+  `winevulkan.so`) builds for the NVIDIA Flex and Flow TOPs, which share D3D11 resources with
+  Vulkan through keyed mutexes. See [`patches/`](../patches/README.md).
 - A **patched `qcap`** (Wine's webcam capture), so a Video Device In TOP releases the camera when
   it is deactivated or its format changes, see [`patches/`](../patches/README.md) and issue #35.
 - Small relay scripts at `runner/bin/{wine64,wine,wineboot,wineserver}` that forward to
@@ -142,14 +146,14 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | NDI Out to NDI In, Spout Out, Python (numpy, cv2, requests, HTTPS) | |
 | Video Device In: deactivating the TOP, reactivating it, changing the format | the camera is released each time: 6 of 6 reactivations and 8 of 8 format changes gave an image. Stock Wine gave 1 of 6 reactivations, and its format-change test never finished (`Device or resource busy`, issue #35) |
 | Font fix (`wine_ui_fixes.tox`) | still needed, the launcher injects it as usual |
+| NVIDIA Flex TOP / Flex Solver COMP | checked 2026-12-06 on that install after `td-install --update`, driver 620.85.02. The Flex snippet's particles fall and settle like on Windows (same GPU, positions within 2 %). Needs the patched DXVK, dxvk-nvapi and Wine set: stock, Flex crashes at init |
+| NVIDIA Flow TOP | same check. The 5 examples of the Flow snippet render, no error. Same set: stock, TouchDesigner dies as soon as Flow runs |
 | Projects stored outside `$HOME` | tried with `/var/tmp`. If TouchDesigner cannot see files on another mount, add `export PRESSURE_VESSEL_FILESYSTEMS_RW=/your/path` to `proton11.user.env` (not tried) |
 
-Existing installs get the NVENC fix with `td-install --update`.
+Existing installs get the NVENC fix and the Flex / Flow set with `td-install --update`.
 
 | Does not work | Why |
 |---------------|-----|
-| NVIDIA Flow TOP | Wine does not create the keyed mutex for memory *exported* by Vulkan, so TouchDesigner's GPU submit fails ("NVIDIA Driver Error"). Needs a patch in Wine's `win32u` |
-| NVIDIA Flex TOP / Flex Solver COMP | Flex calls a private NVAPI function (id `0x07B86467`) that dxvk-nvapi does not have, and crashes on the null result |
 | Web Render TOP | TouchDesigner never starts its Chromium helper |
 
 ### Trade-offs
@@ -170,7 +174,7 @@ Existing installs get the NVENC fix with `td-install --update`.
   or install into another directory: `TD_BASE_DIR=~/td-proton td-install --runner proton11`.
 - **The license is tied to the prefix.** A new prefix has a new Wine machine id, so TouchDesigner
   asks for a key again, the same as after any reinstall (issue #26).
-- **Pinned to one Proton build.** The patched nvcuda, NVENC bridge and qcap are only valid for DAW-GE-Proton11-6c; see
+- **Pinned to one Proton build.** The patched nvcuda, NVENC bridge, qcap and the Flex / Flow set are only valid for DAW-GE-Proton11-6c; see
   [`patches/README.md`](../patches/README.md) for why and how to rebuild it. The fork has not
   had a release since 2026-09-13; once the DWrite fix reaches upstream GE-Proton, that is the
   better target.
@@ -424,6 +428,7 @@ Wine's native Wayland support can cause window creation issues. Always set `WAYL
 | NDI output | ✅ | ❓ | ❓ | ✅ |
 | Video Stream Out (NVENC) | ❌ | ❌ | ❌ | ✅ (patched NVENC bridge) |
 | CUDA TOPs | ❌ | ❌ | ❌ | ✅ (patched nvcuda, `--runner proton11`) |
+| Flex / Flow TOPs | ❌ | ❓ | ❌ | ✅ (patched DXVK, dxvk-nvapi and Wine, `--runner proton11`) |
 | Setup complexity | Low | Medium | Medium | Medium (needs UMU) |
 
 * *Requires IDS patch, corefonts, vcrun2019, mimalloc fix*

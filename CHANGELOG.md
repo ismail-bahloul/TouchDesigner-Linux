@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **NVIDIA Flex and Flow TOPs work on `--runner proton11`** (NVIDIA GPU). Both share D3D11
+  buffers and textures with TouchDesigner's Vulkan renderer through keyed mutexes, which broke in
+  three places: DXVK could not share buffers, dxvk-nvapi lacked a private query Flex makes at
+  init (it crashed), and Wine's Vulkan keyed mutex submits failed or hung (three bugs). The
+  runner now installs patched DXVK (`d3d11`, `dxgi`), dxvk-nvapi and Wine (`win32u.so`,
+  `winevulkan.so`) builds, made from the exact sources of DAW-GE-Proton11-6c, checksum pinned,
+  stock files kept as `.orig`. Existing installs get them with `td-install --update`. On the
+  Flex snippet the particles move like on Windows with the same GPU; the 5 Flow snippet examples
+  render without error. Patches, recipe and measurements in `patches/README.md`.
+
 ## [1.9.1] - 2026-12-04
 
 ### Added

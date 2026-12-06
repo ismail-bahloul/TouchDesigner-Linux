@@ -118,6 +118,49 @@ _QCAP_FILES = (
     ),
 )
 
+# NVIDIA Flex and Flow share D3D11 buffers and textures with Vulkan through keyed mutexes.
+# Three layers needed fixes, all built from the exact sources of DAW-GE-Proton11-6c:
+# - DXVK (d3d11, dxgi): shared and keyed mutex *buffers* (only textures were supported)
+# - dxvk-nvapi (nvapi64): answers the private query 0x09F22ADF that Flex makes at init
+# - Wine (win32u.so, winevulkan.so): Vulkan submits with a keyed mutex failed or hung
+# The five files go in together. Source, recipe and licences: patches/README.md.
+KEYEDMUTEX_PATCHED_URL = os.environ.get(
+    "KEYEDMUTEX_PATCHED_URL",
+    "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
+    f"runner-assets/keyedmutex-{PROTON11_NAME}.tar.gz",
+)
+KEYEDMUTEX_PATCHED_SHA256 = os.environ.get(
+    "KEYEDMUTEX_PATCHED_SHA256",
+    "ef1099b7fd16dbc532de80a0c0900fc70d79e42bf10fccc1f13547380a006f0e",
+)
+_KEYEDMUTEX_FILES = (
+    (
+        "d3d11.dll",
+        os.path.join("files", "lib", "wine", "dxvk", "x86_64-windows", "d3d11.dll"),
+        "a274afe2765e2f355ad06cc72412854c6a3ab584930afe8eb689d0fa3dcfdc07",
+    ),
+    (
+        "dxgi.dll",
+        os.path.join("files", "lib", "wine", "dxvk", "x86_64-windows", "dxgi.dll"),
+        "c6089bee91b430d39d5778d129123d027b3323032e3af759ca0a0ab5bf94708b",
+    ),
+    (
+        "nvapi64.dll",
+        os.path.join("files", "lib", "wine", "nvapi", "x86_64-windows", "nvapi64.dll"),
+        "74793bf6a9f8c9746cd2bf73142e35def68066b778ccb3a01f9101734acf4bff",
+    ),
+    (
+        "win32u.so",
+        os.path.join("files", "lib", "wine", "x86_64-unix", "win32u.so"),
+        "872ee1a70748ba18b5f836ea430f5dbc48630e38afc63fb947d71c39dd19835d",
+    ),
+    (
+        "winevulkan.so",
+        os.path.join("files", "lib", "wine", "x86_64-unix", "winevulkan.so"),
+        "fe23b19de4daa7a832bda0dbc3799ff538df0d5805b1d8c67ab9b999afc3da8a",
+    ),
+)
+
 # NVIDIA Video Effects SDK runtime (Background / Denoise / Upscaler TOPs).
 # Downloaded straight from NVIDIA, never redistributed by this project.
 VFX_VERSION = "0.7.6"
@@ -203,8 +246,8 @@ _RUNNER_CHOICES = [
     (
         RUNNER_PROTON11,
         "Proton 11 (experimental)",
-        "Adds the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video)\n"
-        "     and CodeMeter. Needs umu-launcher, launches are slower.",
+        "Adds the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video),\n"
+        "     Flex, Flow and CodeMeter. Needs umu-launcher, launches are slower.",
     ),
 ]
 
@@ -633,69 +676,90 @@ def install_patched_nvenc() -> bool:
     )
 
 
-def install_patched_qcap() -> bool:
-    """Replace the runner's qcap (PE dll + unix library) with the webcam-release build.
+def _install_patched_set(
+    name: str, url: str, sha256: str, files, what: str, effect: str, failure: str
+) -> bool:
+    """Replace several files of the runner with a patched build shipped as one archive.
 
-    Both files must match each other, so they are replaced together and rolled back
-    together. Returns True when the patched pair is in place.
+    ``files`` is a list of (name inside the archive, path inside the runner, sha256).
+    The files depend on each other, so they are replaced together and rolled back
+    together; the stock ones are kept as ``.orig``. True when the patched set is in place.
     """
     from .wine import RUNNER_DIR
 
-    targets = [(name, os.path.join(RUNNER_DIR, rel), sha) for name, rel, sha in _QCAP_FILES]
+    targets = [(member, os.path.join(RUNNER_DIR, rel), sha) for member, rel, sha in files]
     if not all(os.path.isfile(dest) for _, dest, _ in targets):
-        warning("This Proton build has no qcap; the webcam fix is not installed")
+        warning(f"This Proton build does not have the files of the {name} fix; {failure}")
         return False
     if all(_sha256(dest) == sha for _, dest, sha in targets):
-        success("Patched webcam capture module (qcap) already in place")
+        success(f"Patched {what} already in place")
         return True
 
-    info("Downloading the patched webcam capture module (qcap)...")
-    archive = os.path.join(TD_BASE_DIR, "qcap-patched.tar.gz")
-    if not download_file(QCAP_PATCHED_URL, archive, "patched qcap", show_progress=False):
-        warning("Could not download the patched qcap: a Video Device In TOP will lock the camera after its first use")
-        warning(f"  ({QCAP_PATCHED_URL})")
+    info(f"Downloading the patched {what}...")
+    archive = os.path.join(TD_BASE_DIR, f"{name}-patched.tar.gz")
+    if not download_file(url, archive, f"patched {name}", show_progress=False):
+        warning(f"Could not download the patched {name}: {failure}")
+        warning(f"  ({url})")
         safe_rm(archive)
         return False
-    if not verify_checksum(archive, QCAP_PATCHED_SHA256):
-        error("Patched qcap checksum mismatch; not installing it")
+    if not verify_checksum(archive, sha256):
+        error(f"Patched {name} checksum mismatch; not installing it")
         safe_rm(archive)
         return False
 
-    staging = tempfile.mkdtemp(prefix=".qcap-", dir=TD_BASE_DIR)
+    staging = tempfile.mkdtemp(prefix=f".{name}-", dir=TD_BASE_DIR)
     installed: list[str] = []
     try:
-        # Read only the two expected members, by name: nothing from the archive is
+        # Read only the expected members, by name: nothing from the archive is
         # ever written to a path it chose
         with tarfile.open(archive, "r:gz") as tar:
-            for name, _, sha in targets:
-                member = tar.extractfile(name)
-                if member is None:
-                    raise RuntimeError(f"{name} missing from the archive")
-                with open(os.path.join(staging, name), "wb") as out:
-                    shutil.copyfileobj(member, out)
-                if _sha256(os.path.join(staging, name)) != sha:
-                    raise RuntimeError(f"{name} does not match its pinned checksum")
+            for member, _, sha in targets:
+                src = tar.extractfile(member)
+                if src is None:
+                    raise RuntimeError(f"{member} missing from the archive")
+                with open(os.path.join(staging, member), "wb") as out:
+                    shutil.copyfileobj(src, out)
+                if _sha256(os.path.join(staging, member)) != sha:
+                    raise RuntimeError(f"{member} does not match its pinned checksum")
 
         for _, dest, _ in targets:
             backup = dest + ".orig"
             if not os.path.exists(backup):
                 shutil.copy2(dest, backup)
-        for name, dest, _ in targets:
+        for member, dest, _ in targets:
             staged = dest + ".new"
-            shutil.copy2(os.path.join(staging, name), staged)
+            shutil.copy2(os.path.join(staging, member), staged)
             os.chmod(staged, 0o755)
             os.replace(staged, dest)
             installed.append(dest)
     except (OSError, RuntimeError, tarfile.TarError) as e:
-        for dest in installed:  # never leave a mismatched PE / unix pair
+        for dest in installed:  # never leave a mismatched set
             shutil.copy2(dest + ".orig", dest)
-        warning(f"Could not install the patched qcap: {e}")
+        warning(f"Could not install the patched {name}: {e}")
         return False
     finally:
         safe_rm(staging)
         safe_rm(archive)
-    success("Patched webcam capture module installed (Video Device In releases the camera)")
+    success(f"Patched {what} installed ({effect})")
     return True
+
+
+def install_patched_qcap() -> bool:
+    """Replace the runner's qcap (PE dll + unix library) with the webcam-release build."""
+    return _install_patched_set(
+        "qcap", QCAP_PATCHED_URL, QCAP_PATCHED_SHA256, _QCAP_FILES,
+        what="webcam capture module (qcap)", effect="Video Device In releases the camera",
+        failure="a Video Device In TOP will lock the camera after its first use",
+    )
+
+
+def install_patched_keyedmutex() -> bool:
+    """Replace DXVK, dxvk-nvapi and two Wine libraries with the builds Flex and Flow need."""
+    return _install_patched_set(
+        "keyedmutex", KEYEDMUTEX_PATCHED_URL, KEYEDMUTEX_PATCHED_SHA256, _KEYEDMUTEX_FILES,
+        what="D3D11 / Vulkan sharing (DXVK, NVAPI, Wine)", effect="NVIDIA Flex and Flow TOPs enabled",
+        failure="the NVIDIA Flex and Flow TOPs will not work",
+    )
 
 
 def install_nvidia_vfx_sdk() -> bool:
@@ -769,6 +833,7 @@ def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
     info("Setting up NVIDIA CUDA and video encoding support...")
     install_patched_nvcuda()
     install_patched_nvenc()
+    install_patched_keyedmutex()
 
     if vfx is None:
         if not interactive:
@@ -788,10 +853,11 @@ def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
 
 
 def update_proton_runner() -> None:
-    """``--update``: refresh relay scripts / env and re-apply the nvcuda patch."""
+    """``--update``: refresh relay scripts / env and re-apply the patched runner files."""
     write_relay_scripts()
     success("Runner scripts updated")
     install_patched_qcap()
     if nvidia_driver_works():
         install_patched_nvcuda()
         install_patched_nvenc()
+        install_patched_keyedmutex()

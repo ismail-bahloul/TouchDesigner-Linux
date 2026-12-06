@@ -3,6 +3,8 @@
 - [`nvcuda-wine11-d3dkmt.patch`](#nvcuda-wine11-d3dkmtpatch): the NVIDIA CUDA TOPs on Proton 11.
 - [`qcap-release-on-stop.patch`](#qcap-release-on-stoppatch): Video Device In keeps working after the TOP is deactivated.
 - [`nvenc-getinputformats.patch`](#nvenc-getinputformatspatch): the Video Stream Out TOP can encode.
+- [`dxvk-shared-buffers.patch`, `dxvk-nvapi-flex-query.patch`, `wine-keyed-mutex.patch`](#nvidia-flex-and-flow-three-patches-one-set):
+  the NVIDIA Flex and Flow TOPs.
 
 ## `nvcuda-wine11-d3dkmt.patch`
 
@@ -171,3 +173,107 @@ release asset (checksum pinned in `td_lib/runner.py`) and keeps the stock file a
 
 nvenc is derived from Wine Staging code and is licensed under the LGPL 2.1 or later; the patch,
 the upstream commit and the recipe above are the corresponding source of the binary.
+
+## NVIDIA Flex and Flow: three patches, one set
+
+`dxvk-shared-buffers.patch`, `dxvk-nvapi-flex-query.patch` and `wine-keyed-mutex.patch` make the
+NVIDIA Flex TOP / Flex Solver COMP and the NVIDIA Flow TOP work on the `--runner proton11` runner.
+Both share D3D11 resources with TouchDesigner's Vulkan renderer (Flex its particle buffers, Flow
+its textures) and synchronize them with keyed mutexes. Three layers were broken.
+
+What they change:
+
+- **DXVK** (`dxvk-shared-buffers.patch`, against DXVK `8759acd` with the 7 DXVK patches
+  DAW-GE-Proton11-6c applies). D3D11 *buffers* created with `SHARED`, `SHARED_KEYEDMUTEX` or
+  `SHARED_NTHANDLE` now get exportable memory, a shared handle and a keyed mutex, like textures
+  already did. Before, `GetSharedHandle` on a buffer failed and TouchDesigner could not import
+  Flex's buffers. It also makes GE's `d3d11-keyed-mutex-flush-deferred-writes.patch` work with
+  buffers (it assumed a texture).
+- **dxvk-nvapi** (`dxvk-nvapi-flex-query.patch`, against `6eccf856`, the commit the build ships).
+  Flex calls a private NVAPI function, `0x09F22ADF`, right after creating its D3D11 device. The
+  Windows driver answers 1 and Flex then sets up a second device through more private calls.
+  dxvk-nvapi did not have it, Flex took that path anyway and crashed on a null device. The patch
+  answers "not supported", so Flex uses its single device path. Forcing the same answer on Windows
+  with the real driver: Flex still runs.
+- **Wine** (`wine-keyed-mutex.patch`, against the Wine tree of DAW-GE-Proton11-6c, see Build).
+  Three bugs on the Vulkan side of keyed mutexes:
+  1. `make_vulkan` gave win32u *host* memory handles in `VkWin32KeyedMutexAcquireReleaseInfoKHR`,
+     where it expects client handles: every Vulkan submit with a keyed mutex failed.
+  2. `win32u_vkQueueSubmit` wrote the keyed mutex timeline values past the end of the array, so
+     the release signaled a garbage value and the D3D11 side waited forever.
+  3. The keyed mutex opened with an imported resource was allocated 4 bytes too small, so the
+     first acquire corrupted the heap (`free(): invalid size` a bit later).
+
+  1 and 2 are still in upstream Wine master; 3 is only in Valve's tree. A small test program
+  (D3D11 keyed mutex texture, Vulkan acquire / release, D3D11 acquire) passes on Windows, fails
+  on stock Proton 11 and passes with this patch.
+
+Measured on the `--runner proton11` runner (RTX 3070 Laptop, driver 620.85.02, TD 2025.33230):
+
+| | stock | with the set | Windows, same GPU |
+|---|---|---|---|
+| Flex snippet, example1: mean particle position, frame 180 / 360 | crash | x -1.55 / -4.13, y -5.64 / -5.75 | x -1.55 / -4.23, y -5.65 / -5.75 |
+| Flow snippet, 5 examples | TouchDesigner dies | all render, no error | |
+
+The particles fall and settle at the same height as on Windows; x drifts about 2 % less by
+frame 360 (two Linux runs gave the same numbers). The runner's other checks (Python, NVIDIA
+Background / Denoise / Upscaler, NDI, Video Device In, MIDI, Spout Out) give the same results as before.
+
+### Build
+
+From the DAW-GE-Proton11-6c source, so the files match the rest of the build. Needs the tools
+of the qcap build above, plus `meson`, `ninja` and `glslang`.
+
+```bash
+git clone --branch DAW-GE-Proton11-6c https://github.com/KitsuneDev/daw-proton-ge && cd daw-proton-ge
+git submodule update --init --recursive dxvk dxvk-nvapi
+git submodule update --init wine wine-staging
+
+# DXVK: GE's patches, then ours
+cd dxvk
+patch -Np1 < ../patches/dxvk/layered-overlay-dxvk.patch
+for p in dxgi-defer-initial-fullscreen-for-probe-swapchains dxgi-follow-d3d12-fullscreen-client-resizes \
+         dxgi-keep-fullscreen-on-focus-loss black-desert-keep-fullscreen-on-focus-loss \
+         d3d9-update-device-window-on-reset d3d11-keyed-mutex-flush-deferred-writes; do
+    patch -Np1 < ../patches/dxvk/$p.patch
+done
+patch -Np1 < /path/to/dxvk-shared-buffers.patch
+meson setup build64 --cross-file build-win64.txt --buildtype release \
+    -Denable_d3d8=false -Denable_d3d9=false -Denable_d3d10=false
+ninja -C build64 src/d3d11/d3d11.dll src/dxgi/dxgi.dll
+cd ..
+
+# dxvk-nvapi
+cd dxvk-nvapi
+git apply /path/to/dxvk-nvapi-flex-query.patch
+meson setup build64 --cross-file build-win64.txt --buildtype release
+ninja -C build64
+cd ..
+
+# Wine: only the Wine part of GE's prep script (wine-staging and GE's patches), then ours
+(sed -n 1,15p patches/protonprep-valve-staging.sh
+ sed -n '/^### (2) WINE PATCHING ###/,$p' patches/protonprep-valve-staging.sh) > wineprep.sh
+bash wineprep.sh
+cd wine
+patch -p1 < /path/to/wine-keyed-mutex.patch
+dlls/winevulkan/make_vulkan -x vk.xml -X video.xml   # regenerates the thunks (bug 1)
+tools/make_specfiles
+mkdir ../obj && cd ../obj
+../wine/configure --enable-win64 --with-wayland --disable-tests
+make -j"$(nproc)" dlls/win32u/win32u.so dlls/winevulkan/winevulkan.so
+```
+
+Strip the DLLs with `x86_64-w64-mingw32-strip` and the `.so` files with `strip`. They replace,
+in the runner's `files/lib/wine/`: `dxvk/x86_64-windows/d3d11.dll` and `dxgi.dll`,
+`nvapi/x86_64-windows/nvapi64.dll`, `x86_64-unix/win32u.so` and `winevulkan.so`.
+
+`td-install` downloads them as the `keyedmutex-DAW-GE-Proton11-6c.tar.gz` release asset
+(checksums pinned in `td_lib/runner.py`), on an NVIDIA GPU only, replaces the five together and
+keeps the stock files as `*.orig`. Only valid for that runner build: `win32u.so` must match the
+build's other Wine libraries and wineserver.
+
+### License
+
+DXVK is licensed under the zlib license, dxvk-nvapi under the MIT license, Wine under the
+LGPL 2.1 or later. The patches above, the upstream commits and the recipe are the corresponding
+source of the binaries.

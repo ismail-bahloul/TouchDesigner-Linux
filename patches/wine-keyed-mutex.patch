@@ -1,0 +1,79 @@
+diff --git a/dlls/win32u/d3dkmt.c b/dlls/win32u/d3dkmt.c
+index 92f1164a..dcf90cac 100644
+--- a/dlls/win32u/d3dkmt.c
++++ b/dlls/win32u/d3dkmt.c
+@@ -2317,7 +2317,7 @@ D3DKMT_HANDLE d3dkmt_open_resource_with_desc( D3DKMT_HANDLE global, HANDLE share
+     if (runtime_size && !(runtime_data = malloc( runtime_size ))) goto failed;
+ 
+     if ((status = d3dkmt_object_alloc( sizeof(*sync), D3DKMT_SYNC, (void **)&sync ))) goto failed;
+-    if ((status = d3dkmt_object_alloc( sizeof(*mutex), D3DKMT_MUTEX, (void **)&mutex ))) goto failed;
++    if ((status = d3dkmt_object_alloc( sizeof(struct d3dkmt_mutex), D3DKMT_MUTEX, (void **)&mutex ))) goto failed;
+     if ((status = d3dkmt_object_alloc( sizeof(*resource), D3DKMT_RESOURCE, (void **)&resource ))) goto failed;
+     if ((status = d3dkmt_object_alloc( sizeof(*allocation), D3DKMT_ALLOCATION, (void **)&allocation ))) goto failed;
+     if ((status = d3dkmt_object_open( &resource->obj, global, shared, runtime_data, &runtime_size ))) goto failed;
+diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
+index adff64d7..7f00406c 100644
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -6039,11 +6039,13 @@ static VkResult win32u_vkQueueSubmit( VkQueue client_queue, uint32_t count, cons
+                 wait_semaphores[submit->waitSemaphoreCount + j] = wait_infos[j].semaphore;
+                 wait_stages[submit->waitSemaphoreCount + j] = wait_infos[j].stageMask;
+             }
+-            submit->waitSemaphoreCount += wait_count;
+ 
+-            if (!(values = mem_alloc( &pool, (timeline->waitSemaphoreValueCount + wait_count) * sizeof(*values) ))) goto failed;
+-            memcpy( values, timeline->pWaitSemaphoreValues, timeline->waitSemaphoreValueCount * sizeof(*values) );
++            /* one value per wait semaphore, the keyed mutex ones go after the original ones */
++            if (!(values = mem_alloc( &pool, (submit->waitSemaphoreCount + wait_count) * sizeof(*values) ))) goto failed;
++            memset( values, 0, (submit->waitSemaphoreCount + wait_count) * sizeof(*values) );
++            memcpy( values, timeline->pWaitSemaphoreValues, min( timeline->waitSemaphoreValueCount, submit->waitSemaphoreCount ) * sizeof(*values) );
+             for (uint32_t j = 0; j < wait_count; j++) values[submit->waitSemaphoreCount + j] = wait_infos[j].value;
++            submit->waitSemaphoreCount += wait_count;
+             timeline->waitSemaphoreValueCount = submit->waitSemaphoreCount;
+             timeline->pWaitSemaphoreValues = values;
+ 
+@@ -6062,12 +6064,13 @@ static VkResult win32u_vkQueueSubmit( VkQueue client_queue, uint32_t count, cons
+             if (!(signal_semaphores = mem_alloc( &pool, (submit->signalSemaphoreCount + signal_count) * sizeof(*signal_semaphores) ))) goto failed;
+             memcpy( signal_semaphores, submit->pSignalSemaphores, submit->signalSemaphoreCount * sizeof(*signal_semaphores) );
+             for (uint32_t j = 0; j < signal_count; j++) signal_semaphores[submit->signalSemaphoreCount + j] = signal_infos[j].semaphore;
+-            submit->signalSemaphoreCount += signal_count;
+             submit->pSignalSemaphores = signal_semaphores;
+ 
+-            if (!(values = mem_alloc( &pool, submit->signalSemaphoreCount * sizeof(*values) ))) goto failed;
+-            memcpy( values, timeline->pSignalSemaphoreValues, timeline->signalSemaphoreValueCount * sizeof(*values) );
++            if (!(values = mem_alloc( &pool, (submit->signalSemaphoreCount + signal_count) * sizeof(*values) ))) goto failed;
++            memset( values, 0, (submit->signalSemaphoreCount + signal_count) * sizeof(*values) );
++            memcpy( values, timeline->pSignalSemaphoreValues, min( timeline->signalSemaphoreValueCount, submit->signalSemaphoreCount ) * sizeof(*values) );
+             for (uint32_t j = 0; j < signal_count; j++) values[submit->signalSemaphoreCount + j] = signal_infos[j].value;
++            submit->signalSemaphoreCount += signal_count;
+             timeline->signalSemaphoreValueCount = submit->signalSemaphoreCount;
+             timeline->pSignalSemaphoreValues = values;
+ 
+diff --git a/dlls/winevulkan/make_vulkan b/dlls/winevulkan/make_vulkan
+index 83d4106c..d63f83b0 100755
+--- a/dlls/winevulkan/make_vulkan
++++ b/dlls/winevulkan/make_vulkan
+@@ -351,6 +351,11 @@ class Direction(Enum):
+     OUTPUT = 2
+ 
+ 
++KEYED_MUTEX_STRUCTS = (
++    "VkWin32KeyedMutexAcquireReleaseInfoKHR",
++)
++
++
+ class Unwrap(Enum):
+     NONE = 0
+     HOST = 1
+@@ -2290,7 +2295,10 @@ class StructConversionFunction(object):
+                     if m.is_generic_handle():
+                         body += f"            out_ext->{m.name} = in_ext->{m.name};\n"
+                         continue
+-                    body += ident + m.copy("in_ext->", "out_ext->", self.direction, self.conv, Unwrap.HOST, self.const, conversions, ext)
++                    # win32u handles the keyed mutex structs itself (and drops them from the chain),
++                    # it needs the client VkDeviceMemory handles.
++                    ext_unwrap = self.unwrap if ext.name in KEYED_MUTEX_STRUCTS else Unwrap.HOST
++                    body += ident + m.copy("in_ext->", "out_ext->", self.direction, self.conv, ext_unwrap, self.const, conversions, ext)
+ 
+                 if self.direction == Direction.INPUT:
+                     body += ident + "out_header->pNext = (void *)out_ext;\n"

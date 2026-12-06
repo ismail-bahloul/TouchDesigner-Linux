@@ -24,7 +24,7 @@ Currently locked to **Soda Wine 9.0-1** - still the recommended default. See [`d
 
 **Spout2PW:** Bridges Spout2 video from Windows apps under Proton to PipeWire on Linux. Useful for OBS capture. AUR package: `spout2pw-bin`. Worth documenting or integrating when Spout output is needed.
 
-**Shipped (v1.9.0, experimental): `td-install --runner proton11`.** `DAW-GE-Proton11-6c` through umu-launcher, opt-in, Soda stays the default. It is the runner where the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video), Video Stream In/Out and the CodeMeter service work, and where Video Device In releases the camera. That took three small patches to Wine-side bridges (nvcuda, NVENC, qcap, in `patches/`). Still failing there: NVIDIA Flow (Wine lacks the keyed mutex for Vulkan-exported memory), Flex (a private NVAPI function) and Web Render. Launches are slower (each Wine call goes through umu's container, about 3 s). **Making it the default** needs: more machines tested (AMD/Intel only, X11, other distros), the DWrite fix in upstream GE-Proton instead of a single-maintainer fork, and a decision on the launch time. A newer Wine would also unlock **DXVK 3.x** (it crashed the Syphon/Spout Out TOP under Wine 9.0, but Spout Out works on the 6c). See `docs/runners.md`.
+**Shipped (v1.9.0, experimental): `td-install --runner proton11`.** `DAW-GE-Proton11-6c` through umu-launcher, opt-in, Soda stays the default. It is the runner where the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video), Video Stream In/Out and the CodeMeter service work, and where Video Device In releases the camera. That took three small patches to Wine-side bridges (nvcuda, NVENC, qcap, in `patches/`). NVIDIA Flex and Flow work there too, with patched DXVK, dxvk-nvapi and Wine builds (unreleased, see #24). Still failing there: Web Render. Launches are slower (each Wine call goes through umu's container, about 3 s). **Making it the default** needs: more machines tested (AMD/Intel only, X11, other distros), the DWrite fix in upstream GE-Proton instead of a single-maintainer fork, and a decision on the launch time. A newer Wine would also unlock **DXVK 3.x** (it crashed the Syphon/Spout Out TOP under Wine 9.0, but Spout Out works on the 6c). See `docs/runners.md`.
 
 ### 2. Diagnostic / Health check (`--diagnose`)
 
@@ -172,8 +172,10 @@ JSON); it needs to be cleaned up and shipped. It would also be how a runner earn
 
 ### 24. NVIDIA Flow / Flex, Web Render under the Wine 11 runner
 
-Flow needs a keyed mutex for memory exported by Vulkan in Wine's `win32u/vulkan.c`. Flex crashes on a null pointer after calling a private
-NVAPI function (id `0x07B86467`) that dxvk-nvapi does not implement. Web Render never starts its Chromium helper.
+**Flow and Flex: done (unreleased).** Both share D3D11 resources with Vulkan through keyed mutexes. It needed shared
+buffers in DXVK, an answer to a private NVAPI query (`0x09F22ADF`) in dxvk-nvapi, and three Wine fixes on the Vulkan
+side of keyed mutexes. `--runner proton11` installs the set on NVIDIA GPUs (`patches/README.md`). Next: get the Wine
+and DXVK fixes upstream, so the set is not tied to one Proton build. Web Render never starts its Chromium helper.
 
 ## Long-term
 

@@ -1,0 +1,96 @@
+diff --git a/src/nvapi_d3d11.cpp b/src/nvapi_d3d11.cpp
+index 6851e8e..97c20e2 100644
+--- a/src/nvapi_d3d11.cpp
++++ b/src/nvapi_d3d11.cpp
+@@ -549,3 +549,24 @@ NVAPI_FUNCTION NvAPI_D3D11_GetCudaTextureObject(ID3D11Device* pDevice, NvU32 srv
+             return Error(n, alreadyLoggedError);
+     }
+ }
++
++// Undocumented, no public name. Queried by NVIDIA Flex (NvFlexReleaseD3D_x64.dll) right after
++// it creates its D3D11 device. The driver writes 1 to pSupported, then Flex sets up an
++// async compute path on a second device through more undocumented calls (0x07B86467,
++// 0xC663B7B3, 0x76101E1F, 0x69C2D61E, 0x053F62D6, 0x05F17E9E). When this function is missing
++// Flex goes down that path anyway and crashes on a null device. Reporting "not supported"
++// makes Flex use its single device path, which only needs public entry points.
++NVAPI_FUNCTION NvAPI_D3D11_Undocumented_09F22ADF(IUnknown* pDevice, NvU32* pSupported) {
++    static constexpr auto n = FUNC;
++    thread_local bool alreadyLoggedOk = false;
++
++    if (log::tracing())
++        log::trace(n, log::fmt::ptr(pDevice), log::fmt::ptr(pSupported));
++
++    if (!pDevice || !pSupported)
++        return InvalidArgument(n);
++
++    *pSupported = 0;
++
++    return Ok(n, alreadyLoggedOk);
++}
+diff --git a/src/nvapi_interface.cpp b/src/nvapi_interface.cpp
+index 3e45558..2f46416 100644
+--- a/src/nvapi_interface.cpp
++++ b/src/nvapi_interface.cpp
+@@ -9,6 +9,17 @@ static const auto disabledEnvName = "DXVK_NVAPI_DISABLE_ENTRYPOINTS";
+ static const auto disabledString = str::fromnullable(std::getenv(disabledEnvName));
+ static const auto disabled = str::split<std::set<std::string_view, str::CaseInsensitiveCompare<std::string_view>>>(disabledString, std::regex(","));
+ 
++struct UndocumentedInterface {
++    NvU32 id;
++    const char* func;
++    void* method;
++};
++
++// Entry points with no public NVAPI id, see their implementation for what uses them
++static const UndocumentedInterface undocumentedInterfaceTable[] = {
++    {0x09f22adf, "NvAPI_D3D11_Undocumented_09F22ADF", reinterpret_cast<void*>(NvAPI_D3D11_Undocumented_09F22ADF)},
++};
++
+ static std::once_flag logDisabledOnceFlag;
+ 
+ static void logDisabled() {
+@@ -60,6 +71,14 @@ NVAPI_QUERY_INTERFACE nvapi_QueryInterface(NvU32 id) {
+         [id](const auto& item) { return item.id == id; });
+ 
+     if (it == std::end(nvapi_interface_table)) {
++        auto undocumented = std::find_if(
++            std::begin(undocumentedInterfaceTable),
++            std::end(undocumentedInterfaceTable),
++            [id](const auto& item) { return item.id == id; });
++
++        if (undocumented != std::end(undocumentedInterfaceTable) && disabled.find(undocumented->func) == disabled.end())
++            return registry.insert({id, undocumented->method}).first->second;
++
+         log::info(str::format(n, " (0x", std::hex, id, "): Unknown function ID"));
+         return registry.insert({id, nullptr}).first->second;
+     }
+diff --git a/src/nvapi_private.h b/src/nvapi_private.h
+index fd71ea8..d1a3830 100644
+--- a/src/nvapi_private.h
++++ b/src/nvapi_private.h
+@@ -74,3 +74,6 @@
+ #define NVAPI_QUERY_INTERFACE extern "C" void* __cdecl
+ #define NVAPI_FUNCTION extern "C" NvAPI_Status __cdecl
+ #define FUNC std::string_view{__func__};
++
++// Undocumented entry points, not part of nvapi_interface.h (see nvapi_d3d11.cpp)
++NVAPI_FUNCTION NvAPI_D3D11_Undocumented_09F22ADF(IUnknown* pDevice, NvU32* pSupported);
+diff --git a/tests/nvapi_d3d11.cpp b/tests/nvapi_d3d11.cpp
+index 5cb4d0c..d8a790b 100644
+--- a/tests/nvapi_d3d11.cpp
++++ b/tests/nvapi_d3d11.cpp
+@@ -214,6 +214,14 @@ TEST_CASE("D3D11 methods succeed", "[.d3d11]") {
+         REQUIRE(NvAPI_D3D11_SetNvShaderExtnSlot(static_cast<ID3D11DeviceContext*>(&context), 1U) == NVAPI_NO_IMPLEMENTATION);
+     }
+ 
++    SECTION("Undocumented_09F22ADF returns OK and reports unsupported") {
++        NvU32 supported = 1;
++        REQUIRE(NvAPI_D3D11_Undocumented_09F22ADF(static_cast<ID3D11Device*>(&device), &supported) == NVAPI_OK);
++        REQUIRE(supported == 0);
++        REQUIRE(NvAPI_D3D11_Undocumented_09F22ADF(nullptr, &supported) == NVAPI_INVALID_ARGUMENT);
++        REQUIRE(NvAPI_D3D11_Undocumented_09F22ADF(static_cast<ID3D11Device*>(&device), nullptr) == NVAPI_INVALID_ARGUMENT);
++    }
++
+     SECTION("SetDepthBoundsTests returns OK") {
+         auto enable = true;
+         auto min = 0.4f;

@@ -1,0 +1,405 @@
+diff --git a/src/d3d11/d3d11_buffer.cpp b/src/d3d11/d3d11_buffer.cpp
+index 41031b95..d9220fed 100644
+--- a/src/d3d11/d3d11_buffer.cpp
++++ b/src/d3d11/d3d11_buffer.cpp
+@@ -3,6 +3,8 @@
+ #include "d3d11_context_imm.h"
+ #include "d3d11_device.h"
+ 
++#include "../util/util_gdi.h"
++
+ namespace dxvk {
+   
+   D3D11Buffer::D3D11Buffer(
+@@ -69,6 +71,19 @@ namespace dxvk {
+       info.access |= VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+     }
+ 
++    // Shared buffers. Only export is implemented, opening a shared
++    // buffer through OpenSharedResource is not supported yet.
++    const UINT sharingFlags = D3D11_RESOURCE_MISC_SHARED
++                            | D3D11_RESOURCE_MISC_SHARED_NTHANDLE
++                            | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
++
++    if ((pDesc->MiscFlags & sharingFlags) && !p11on12Info) {
++      info.sharing.mode = DxvkSharedHandleMode::Export;
++      info.sharing.type = (pDesc->MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE)
++        ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT
++        : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT;
++    }
++
+     if (pDesc->MiscFlags & D3D11_RESOURCE_MISC_TILED) {
+       info.flags  |= VK_BUFFER_CREATE_SPARSE_BINDING_BIT
+                   |  VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT
+@@ -108,6 +123,19 @@ namespace dxvk {
+       m_buffer = m_parent->GetDXVKDevice()->createBuffer(info, memoryFlags);
+       m_cookie = m_buffer->cookie();
+       m_mapPtr = m_buffer->mapPtr(0);
++
++      if (info.sharing.mode == DxvkSharedHandleMode::Export) {
++        if (pDesc->MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) {
++          try {
++            m_keyedMutex = new DxvkKeyedMutex(m_parent->GetDXVKDevice(), 0,
++              !!(pDesc->MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE));
++          } catch (const DxvkError& e) {
++            Logger::warn("D3D11Buffer: Failed to create keyed mutex");
++          }
++        }
++
++        ExportBufferInfo();
++      }
+     } else {
+       m_sparseAllocator = m_parent->GetDXVKDevice()->createSparsePageAllocator();
+       m_sparseAllocator->setCapacity(info.size / SparseMemoryPageSize);
+@@ -123,6 +151,33 @@ namespace dxvk {
+   }
+   
+   
++  void D3D11Buffer::ExportBufferInfo() {
++    struct d3dkmt_d3d11_desc desc = { };
++    desc.dxgi.size = sizeof(desc);
++    desc.dxgi.version = 4;
++    desc.dxgi.keyed_mutex = !!(m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX);
++    desc.dxgi.nt_shared = !!(m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE);
++    desc.dimension = D3D11_RESOURCE_DIMENSION_BUFFER;
++    desc.d3d11_buf = m_desc;
++
++    if (m_keyedMutex) {
++      desc.dxgi.mutex_handle = m_keyedMutex->kmtGlobal();
++
++      auto syncObject = m_keyedMutex->getSyncObject();
++      desc.dxgi.sync_handle = syncObject ? syncObject->kmtGlobal() : 0;
++    }
++
++    D3DKMT_ESCAPE escape = { };
++    escape.Type = D3DKMT_ESCAPE_UPDATE_RESOURCE_WINE;
++    escape.pPrivateDriverData = &desc;
++    escape.PrivateDriverDataSize = sizeof(desc);
++    escape.hContext = m_buffer->storage()->kmtLocal();
++
++    if (D3DKMTEscape(&escape))
++      Logger::warn("D3D11Buffer: Failed to export shared buffer info");
++  }
++
++
+   D3D11Buffer::~D3D11Buffer() {
+     if (m_desc.CPUAccessFlags && m_11on12.Resource != nullptr)
+       m_11on12.Resource->Unmap(0, nullptr);
+@@ -163,6 +218,9 @@ namespace dxvk {
+       return S_OK;
+     }
+ 
++    if (riid == __uuidof(IDXGIKeyedMutex))
++      return m_resource.GetKeyedMutex(ppvObject);
++
+     if (logQueryInterfaceError(__uuidof(ID3D11Buffer), riid)) {
+       Logger::warn("D3D11Buffer::QueryInterface: Unknown interface query");
+       Logger::warn(str::format(riid));
+diff --git a/src/d3d11/d3d11_buffer.h b/src/d3d11/d3d11_buffer.h
+index 853d261f..71f46cd9 100644
+--- a/src/d3d11/d3d11_buffer.h
++++ b/src/d3d11/d3d11_buffer.h
+@@ -87,6 +87,10 @@ namespace dxvk {
+       return m_buffer;
+     }
+ 
++    Rc<DxvkKeyedMutex> GetKeyedMutex() const {
++      return m_keyedMutex;
++    }
++
+     Rc<DxvkSparsePageAllocator> GetSparseAllocator() const {
+       return m_sparseAllocator;
+     }
+@@ -192,6 +196,7 @@ namespace dxvk {
+     uint64_t                      m_cookie = 0u;
+ 
+     Rc<DxvkBuffer>                m_soCounter;
++    Rc<DxvkKeyedMutex>            m_keyedMutex;
+     Rc<DxvkSparsePageAllocator>   m_sparseAllocator;
+     uint64_t                      m_seq = 0ull;
+ 
+@@ -210,6 +215,8 @@ namespace dxvk {
+ 
+     Rc<DxvkBuffer> CreateSoCounterBuffer();
+ 
++    void ExportBufferInfo();
++
+     static D3D11_COMMON_BUFFER_MAP_MODE DetermineMapMode(
+             VkMemoryPropertyFlags MemFlags);
+ 
+diff --git a/src/d3d11/d3d11_resource.cpp b/src/d3d11/d3d11_resource.cpp
+index 06a7bd7e..6f10051f 100644
+--- a/src/d3d11/d3d11_resource.cpp
++++ b/src/d3d11/d3d11_resource.cpp
+@@ -9,6 +9,32 @@
+ 
+ namespace dxvk {
+ 
++  /* Shared resources can be textures or buffers */
++  static Rc<DxvkKeyedMutex> GetSharedKeyedMutex(ID3D11Resource* pResource) {
++    if (auto texture = GetCommonTexture(pResource))
++      return texture->GetImage()->getKeyedMutex();
++    if (auto buffer = GetCommonBuffer(pResource))
++      return buffer->GetKeyedMutex();
++    return nullptr;
++  }
++
++  static Rc<DxvkResourceAllocation> GetSharedStorage(ID3D11Resource* pResource) {
++    if (auto texture = GetCommonTexture(pResource))
++      return texture->GetImage()->storage();
++    if (auto buffer = GetCommonBuffer(pResource))
++      return buffer->GetBuffer()->storage();
++    return nullptr;
++  }
++
++  static UINT GetSharedMiscFlags(ID3D11Resource* pResource) {
++    if (auto texture = GetCommonTexture(pResource))
++      return texture->Desc()->MiscFlags;
++    if (auto buffer = GetCommonBuffer(pResource))
++      return buffer->Desc()->MiscFlags;
++    return 0;
++  }
++
++
+   D3D11DXGIKeyedMutex::D3D11DXGIKeyedMutex(
+           ID3D11Resource* pResource,
+           D3D11Device*    pDevice)
+@@ -84,13 +110,13 @@ namespace dxvk {
+     D3D11CommonTexture* texture = GetCommonTexture(m_resource);
+     Rc<DxvkDevice> dxvkDevice = m_device->GetDXVKDevice();
+ 
+-    auto keyedMutex = texture->GetImage()->getKeyedMutex();
++    auto keyedMutex = GetSharedKeyedMutex(m_resource);
+     if (keyedMutex)
+       return keyedMutex->AcquireSync(Key, dwMilliseconds);
+ 
+     /* try legacy Proton shared resource implementation */
+ 
+-    if (!m_device->GetDXVKDevice()->features().khrWin32KeyedMutex
++    if (!texture || !m_device->GetDXVKDevice()->features().khrWin32KeyedMutex
+         || m_device->GetDXVKDevice()->vkd()->wine_vkAcquireKeyedMutex == nullptr) {
+       if (!m_warned) {
+         m_warned = true;
+@@ -122,18 +148,23 @@ namespace dxvk {
+       if (!multithread.GetMultithreadProtected() && !std::exchange(s_errorShown, true))
+         Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Called without context locking enabled.");
+ 
+-      context->Release11on12Resource(m_resource, texture->GetImage()->info().layout);
++      context->Release11on12Resource(m_resource, texture
++        ? texture->GetImage()->info().layout
++        : VK_IMAGE_LAYOUT_UNDEFINED);
+       D3D10DeviceLock lock = context->LockContext();
+-      context->WaitForResource(*texture->GetImage(), DxvkCsThread::SynchronizeAll, D3D11_MAP_READ_WRITE, 0);
++      if (texture)
++        context->WaitForResource(*texture->GetImage(), DxvkCsThread::SynchronizeAll, D3D11_MAP_READ_WRITE, 0);
++      else if (auto buffer = GetCommonBuffer(m_resource))
++        context->WaitForResource(*buffer->GetBuffer(), DxvkCsThread::SynchronizeAll, D3D11_MAP_READ_WRITE, 0);
+     }
+ 
+-    auto keyedMutex = texture->GetImage()->getKeyedMutex();
++    auto keyedMutex = GetSharedKeyedMutex(m_resource);
+     if (keyedMutex)
+       return keyedMutex->ReleaseSync(Key);
+ 
+     /* try legacy Proton shared resource implementation */
+ 
+-    if (!m_device->GetDXVKDevice()->features().khrWin32KeyedMutex
++    if (!texture || !m_device->GetDXVKDevice()->features().khrWin32KeyedMutex
+         || m_device->GetDXVKDevice()->vkd()->wine_vkReleaseKeyedMutex == nullptr) {
+       return S_OK;
+     }
+@@ -224,16 +255,19 @@ namespace dxvk {
+   HRESULT STDMETHODCALLTYPE D3D11DXGIResource::GetSharedHandle(
+           HANDLE*                 pSharedHandle) {
+     auto texture = GetCommonTexture(m_resource);
+-    if (texture == nullptr || pSharedHandle == nullptr ||
+-        (texture->Desc()->MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE))
++    auto storage = GetSharedStorage(m_resource);
++    UINT miscFlags = GetSharedMiscFlags(m_resource);
++
++    if (storage == nullptr || pSharedHandle == nullptr ||
++        (miscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE))
+       return E_INVALIDARG;
+ 
+-    if (!(texture->Desc()->MiscFlags & (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))) {
++    if (!(miscFlags & (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))) {
+       *pSharedHandle = NULL;
+       return S_OK;
+     }
+ 
+-    D3DKMT_HANDLE global = texture->GetImage()->storage()->kmtGlobal();
++    D3DKMT_HANDLE global = storage->kmtGlobal();
+     if (global) {
+       *pSharedHandle = reinterpret_cast<HANDLE>(global);
+       return S_OK;
+@@ -241,6 +275,9 @@ namespace dxvk {
+ 
+     /* try legacy Proton shared resource implementation */
+ 
++    if (!texture)
++      return E_INVALIDARG;
++
+     HANDLE kmtHandle = texture->GetImage()->sharedHandle();
+ 
+     if (kmtHandle == INVALID_HANDLE_VALUE)
+@@ -297,9 +334,10 @@ namespace dxvk {
+           LPCWSTR                 lpName,
+           HANDLE*                 pHandle) {
+     auto texture = GetCommonTexture(m_resource);
++    auto storage = GetSharedStorage(m_resource);
+     if (pHandle) *pHandle = nullptr;
+-    if (texture == nullptr || pHandle == nullptr ||
+-        !(texture->Desc()->MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE))
++    if (storage == nullptr || pHandle == nullptr ||
++        !(GetSharedMiscFlags(m_resource) & D3D11_RESOURCE_MISC_SHARED_NTHANDLE))
+       return E_INVALIDARG;
+ 
+     OBJECT_ATTRIBUTES attr = { };
+@@ -322,8 +360,8 @@ namespace dxvk {
+         attr.Attributes = OBJ_CASE_INSENSITIVE;
+     }
+ 
+-    D3DKMT_HANDLE local = texture->GetImage()->storage()->kmtLocal();
+-    auto keyedMutex = texture->GetImage()->getKeyedMutex();
++    D3DKMT_HANDLE local = storage->kmtLocal();
++    auto keyedMutex = GetSharedKeyedMutex(m_resource);
+     if (keyedMutex) {
+       D3DKMT_HANDLE handles[] = {local, keyedMutex->kmtLocal(), keyedMutex->getSyncObject()->kmtLocal()};
+       if (!D3DKMTShareObjects(3, handles, &attr, dwAccess, pHandle))
+@@ -337,6 +375,9 @@ namespace dxvk {
+     if (lpName)
+       Logger::warn("Naming shared resources not supported");
+ 
++    if (!texture)
++      return E_INVALIDARG;
++
+     HANDLE handle = texture->GetImage()->sharedHandle();
+ 
+     if (handle == INVALID_HANDLE_VALUE)
+@@ -379,8 +420,7 @@ namespace dxvk {
+ 
+   HRESULT D3D11DXGIResource::GetKeyedMutex(
+           void **ppvObject) {
+-    auto texture = GetCommonTexture(m_resource);
+-    if (texture == nullptr || !(texture->Desc()->MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))
++    if (!(GetSharedMiscFlags(m_resource) & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))
+       return E_NOINTERFACE;
+     *ppvObject = ref(&m_keyedMutex);
+     return S_OK;
+diff --git a/src/dxvk/dxvk_buffer.cpp b/src/dxvk/dxvk_buffer.cpp
+index 907b318e..20a48464 100644
+--- a/src/dxvk/dxvk_buffer.cpp
++++ b/src/dxvk/dxvk_buffer.cpp
+@@ -30,6 +30,10 @@ namespace dxvk {
+     // Unconditionally enable BDA usage
+     m_info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+ 
++    // Shared buffers are bound to the memory we exported, never replace it
++    if (m_info.sharing.mode != DxvkSharedHandleMode::None)
++      m_stableAddress = true;
++
+     // Create and assign actual buffer resource
+     assignStorage(allocateStorage());
+   }
+diff --git a/src/dxvk/dxvk_buffer.h b/src/dxvk/dxvk_buffer.h
+index 003fb74c..d623cbc9 100644
+--- a/src/dxvk/dxvk_buffer.h
++++ b/src/dxvk/dxvk_buffer.h
+@@ -38,6 +38,9 @@ namespace dxvk {
+ 
+     /// Debug name.
+     const char* debugName = nullptr;
++
++    /// Shared handle info. Only export is supported for buffers.
++    DxvkSharedHandleInfo sharing = { };
+   };
+ 
+ 
+@@ -287,6 +290,18 @@ namespace dxvk {
+       info.size = m_info.size;
+       m_sharingMode.fill(info);
+ 
++      if (unlikely(m_info.sharing.mode == DxvkSharedHandleMode::Export)) {
++        VkExternalMemoryBufferCreateInfo externalInfo = { VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO };
++        externalInfo.handleTypes = m_info.sharing.type;
++        externalInfo.pNext = std::exchange(info.pNext, &externalInfo);
++
++        VkExportMemoryAllocateInfo exportInfo = { VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO };
++        exportInfo.handleTypes = m_info.sharing.type;
++
++        allocationInfo.handleType = m_info.sharing.type;
++        return m_allocator->createBufferResource(info, allocationInfo, nullptr, &exportInfo);
++      }
++
+       return m_allocator->createBufferResource(info, allocationInfo, cache);
+     }
+ 
+diff --git a/src/dxvk/dxvk_memory.cpp b/src/dxvk/dxvk_memory.cpp
+index fc18044d..ad39c033 100644
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -939,10 +939,11 @@ namespace dxvk {
+   Rc<DxvkResourceAllocation> DxvkMemoryAllocator::createBufferResource(
+     const VkBufferCreateInfo&         createInfo,
+     const DxvkAllocationInfo&         allocationInfo,
+-          DxvkLocalAllocationCache*   allocationCache) {
++          DxvkLocalAllocationCache*   allocationCache,
++    const void*                       next) {
+     Rc<DxvkResourceAllocation> allocation;
+ 
+-    if (likely(!createInfo.flags)) {
++    if (likely(!createInfo.flags && !next)) {
+       VkMemoryRequirements memoryRequirements = { };
+       memoryRequirements.size = createInfo.size;
+       memoryRequirements.alignment = GlobalBufferAlignment;
+@@ -1055,6 +1056,19 @@ namespace dxvk {
+           allocation->m_flags.clr(DxvkAllocationFlag::CanMove);
+       }
+ 
++      // Shared buffers need their own exportable memory object
++      if (unlikely(next)) {
++        VkMemoryDedicatedAllocateInfo dedicatedInfo = { VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, next };
++        dedicatedInfo.buffer = buffer;
++
++        if (!(allocation = allocateDedicatedMemory(requirements.memoryRequirements, allocationInfo, &dedicatedInfo))) {
++          vk->vkDestroyBuffer(vk->device(), buffer, nullptr);
++          return nullptr;
++        }
++
++        allocation->m_flags.clr(DxvkAllocationFlag::CanMove);
++      }
++
+       // If we have an existing global allocation from earlier, make sure it is suitable
+       if (!allocation || !(requirements.memoryRequirements.memoryTypeBits & (1u << allocation->m_type->index))
+        || (allocation->m_size < requirements.memoryRequirements.size)
+@@ -1108,6 +1122,9 @@ namespace dxvk {
+     if (createInfo.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)
+       allocation->m_bufferAddress = getBufferDeviceAddress(buffer);
+ 
++    if (unlikely(next) && allocationInfo.handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_FLAG_BITS_MAX_ENUM)
++      allocation->initKmtHandles(allocationInfo.handleType);
++
+     return allocation;
+   }
+ 
+diff --git a/src/dxvk/dxvk_memory.h b/src/dxvk/dxvk_memory.h
+index a8e4486f..0bd10e0a 100644
+--- a/src/dxvk/dxvk_memory.h
++++ b/src/dxvk/dxvk_memory.h
+@@ -1196,12 +1196,15 @@ namespace dxvk {
+      * \param [in] createInfo Buffer create info
+      * \param [in] allocationInfo Allocation properties
+      * \param [in] allocationCache Optional allocation cache
++     * \param [in] next Extra memory allocation info, e.g. for
++     *    exporting memory. Forces a dedicated allocation.
+      * \returns Buffer resource
+      */
+     Rc<DxvkResourceAllocation> createBufferResource(
+       const VkBufferCreateInfo&         createInfo,
+       const DxvkAllocationInfo&         allocationInfo,
+-            DxvkLocalAllocationCache*   allocationCache);
++            DxvkLocalAllocationCache*   allocationCache,
++      const void*                       next = nullptr);
+ 
+     /**
+      * \brief Creates image resource

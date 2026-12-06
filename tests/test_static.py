@@ -2743,6 +2743,47 @@ def test_proton11_runner():
         check("qcap archive sha256 is pinned", bool(hexre.match(runner.QCAP_PATCHED_SHA256)))
         check("qcap file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._QCAP_FILES))
 
+        # ── patched keyed mutex set (Flex / Flow): DXVK, dxvk-nvapi and two Wine libraries ──
+        km_dests = {m: os.path.join(wine.RUNNER_DIR, rel) for m, rel, _ in runner._KEYEDMUTEX_FILES}
+        km_new = {m: b"patched " + m.encode() for m in km_dests}
+        for dest in km_dests.values():
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            for stale in (dest, dest + ".orig"):
+                if os.path.exists(stale):
+                    os.chmod(stale, 0o755)
+                    os.remove(stale)
+            with open(dest, "wb") as f:
+                f.write(b"stock " + os.path.basename(dest).encode())
+            os.chmod(dest, 0o555)
+        saved_km = (runner.download_file, runner._KEYEDMUTEX_FILES, runner.KEYEDMUTEX_PATCHED_SHA256)
+        try:
+            runner.download_file = qcap_download
+            runner._KEYEDMUTEX_FILES = tuple((m, rel, sha(km_new[m])) for m, rel, _ in saved_km[1])
+            runner.KEYEDMUTEX_PATCHED_SHA256 = make_archive(km_new)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ok = runner.install_patched_keyedmutex()
+            check(
+                "patched keyed mutex set: all five files replaced",
+                ok and all(open(d, "rb").read() == km_new[m] for m, d in km_dests.items()),
+            )
+            check(
+                "patched keyed mutex set: stock files kept as .orig",
+                all(open(d + ".orig", "rb").read() == b"stock " + os.path.basename(d).encode() for d in km_dests.values()),
+            )
+        finally:
+            runner.download_file, runner._KEYEDMUTEX_FILES, runner.KEYEDMUTEX_PATCHED_SHA256 = saved_km
+        check(
+            "keyed mutex set targets DXVK, NVAPI and the Wine unix libraries",
+            sorted(os.path.relpath(os.path.dirname(rel), os.path.join("files", "lib", "wine")) for _, rel, _ in runner._KEYEDMUTEX_FILES)
+            == ["dxvk/x86_64-windows", "dxvk/x86_64-windows", "nvapi/x86_64-windows", "x86_64-unix", "x86_64-unix"],
+        )
+        check("keyed mutex archive sha256 is pinned", bool(hexre.match(runner.KEYEDMUTEX_PATCHED_SHA256)))
+        check("keyed mutex file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._KEYEDMUTEX_FILES))
+        import inspect
+
+        km_src = inspect.getsource(runner.install_nvidia_extras) + inspect.getsource(runner.update_proton_runner)
+        check("keyed mutex set is installed on install and on update", km_src.count("install_patched_keyedmutex()") == 2)
+
         # ── nvidia_driver_works(): the exit code alone proves nothing ──
         saved_path = os.environ["PATH"]
         os.environ["PATH"] = base_env["PATH"]
