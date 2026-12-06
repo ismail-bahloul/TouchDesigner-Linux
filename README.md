@@ -71,7 +71,12 @@ After the first install, the installer itself is available as `td-install`
 is nothing to re-download: `td-install`, `td-install --update`,
 `td-install --diagnose`, `td-install --uninstall`.
 
-Regenerates launcher, winetricks, DXVK, and UI fixes. No need to reinstall TD or recreate the Wine prefix.
+An update first brings the installer itself up to date (the copy the one-liner keeps in
+`~/.local/share/touchdesigner-linux/source`) and restarts with it, so fixes made since your
+install are applied. Then it regenerates the launcher, winetricks, DXVK (or the Proton runner
+files) and UI fixes. No need to reinstall TD or recreate the Wine prefix. Offline, it goes on
+with the version you have; `--no-self-update` keeps the current one on purpose. The AUR package
+is updated by pacman instead.
 
 **Note:** a full uninstall removes everything, including your TouchDesigner license activation (`ins*.dat`) - you will need to re-enter your license key after reinstalling. The uninstaller warns you before deleting it.
 

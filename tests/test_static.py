@@ -2067,6 +2067,138 @@ def test_install_sh_sync():
     )
 
 
+def test_self_update():
+    print("\n\u2500\u2500 Installer self-update (cached clone) \u2500\u2500")
+    import contextlib
+    import io
+
+    from td_lib import selfupdate
+
+    if not shutil.which("git"):
+        skip("self-update: git not installed")
+        return
+
+    tmp = tempfile.mkdtemp()
+    genv = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                GIT_COMMITTER_EMAIL="t@t", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+
+    def git(*a, cwd=None):
+        return subprocess.run(["git", *a], cwd=cwd, env=genv, capture_output=True, text=True, check=True)
+
+    # "origin" named like the real repository, a work tree to push from, and the cache clone
+    origin = os.path.join(tmp, "ismail-bahloul", "TouchDesigner-Linux.git")
+    git("init", "-q", "--bare", "-b", "main", origin)
+    work = os.path.join(tmp, "work")
+    git("clone", "-q", origin, work)
+
+    def commit(name, data):
+        with open(os.path.join(work, name), "w") as f:
+            f.write(data)
+        git("add", name, cwd=work)
+        git("commit", "-q", "-m", name, cwd=work)
+        git("push", "-q", "origin", "HEAD:main", cwd=work)
+
+    commit("td-install", "#!/usr/bin/env python3\n")
+    install_dir = os.path.join(tmp, "base")
+    cache = os.path.join(install_dir, "source")
+    git("clone", "-q", "--depth", "1", "-b", "main", "file://" + origin, cache)
+    # file:// URLs keep the repository name in them, like the real https one
+    dev = os.path.join(tmp, "dev")
+    git("clone", "-q", origin, dev)
+
+    saved_env = {k: os.environ.get(k) for k in ("TD_INSTALL_DIR", "TD_BRANCH", selfupdate.ENV_DONE)}
+    saved_execv = os.execv
+    execs = []
+    quiet = contextlib.redirect_stdout(io.StringIO())
+    try:
+        os.environ["TD_INSTALL_DIR"] = install_dir
+        os.environ.pop("TD_BRANCH", None)
+        os.environ.pop(selfupdate.ENV_DONE, None)
+        os.execv = lambda path, args: execs.append(list(args))
+
+        check("self-update: the one-liner cache is recognized", selfupdate.cache_clone_dir(cache) == os.path.realpath(cache))
+        check("self-update: a developer clone is not touched", selfupdate.cache_clone_dir(dev) is None)
+
+        with quiet:
+            unchanged = selfupdate.refresh_clone(cache)
+            selfupdate.self_update(["--update"], os.path.join(cache, "td-install"))
+        check("self-update: nothing new -> unchanged", unchanged is False)
+        check("self-update: nothing new -> no restart", not execs)
+
+        commit("fix.txt", "new fix")
+        with quiet:
+            selfupdate.self_update(["--update", "-n"], os.path.join(cache, "td-install"))
+        check("self-update: new commit is pulled into the cache", os.path.isfile(os.path.join(cache, "fix.txt")))
+        check(
+            "self-update: restarts the new td-install with the same arguments",
+            execs == [[sys.executable, os.path.join(os.path.realpath(cache), "td-install"), "--update", "-n"]],
+        )
+        check("self-update: the restarted installer does not check again", os.environ.get(selfupdate.ENV_DONE) == "1")
+
+        commit("second.txt", "x")
+        execs.clear()
+        with quiet:
+            selfupdate.self_update(["--update"], os.path.join(cache, "td-install"))
+        check("self-update: skipped once already done in this run", not execs and not os.path.exists(os.path.join(cache, "second.txt")))
+        os.environ.pop(selfupdate.ENV_DONE, None)
+        with quiet:
+            selfupdate.self_update(["--update"], os.path.join(cache, "td-install"), disabled=True)
+        check("self-update: --no-self-update keeps this version", not execs and not os.path.exists(os.path.join(cache, "second.txt")))
+        with quiet:
+            selfupdate.self_update(["--update"], os.path.join(dev, "td-install"))
+        check("self-update: a developer clone is never updated", not execs)
+
+        # a local commit in the cache (diverged) is reset onto the remote branch
+        with open(os.path.join(cache, "local.txt"), "w") as f:
+            f.write("local")
+        git("add", "local.txt", cwd=cache)
+        git("commit", "-q", "-m", "local", cwd=cache)
+        with quiet:
+            changed = selfupdate.refresh_clone(cache)
+        check(
+            "self-update: a diverged cache is reset to the remote",
+            changed is True and os.path.isfile(os.path.join(cache, "second.txt"))
+            and not os.path.exists(os.path.join(cache, "local.txt")),
+        )
+
+        # no git at all: nothing happens
+        saved_which = selfupdate.shutil.which
+        selfupdate.shutil.which = lambda name: None
+        try:
+            with quiet:
+                nogit = selfupdate.refresh_clone(cache)
+        finally:
+            selfupdate.shutil.which = saved_which
+        check("self-update: without git the current version is kept", nogit is None)
+
+        # offline / remote gone: no crash, current version kept
+        git("remote", "set-url", "origin", "file://" + os.path.join(tmp, "ismail-bahloul", "TouchDesigner-Linux-gone.git"), cwd=cache)
+        with quiet, contextlib.redirect_stderr(io.StringIO()):
+            offline = selfupdate.refresh_clone(cache)
+        check("self-update: unreachable remote -> keeps going", offline is None)
+        # another repository behind the cache path: left alone
+        git("remote", "set-url", "origin", "https://example.com/other/repo.git", cwd=cache)
+        with quiet:
+            other = selfupdate.refresh_clone(cache)
+        check("self-update: a clone of another repository is left alone", other is None)
+    finally:
+        os.execv = saved_execv
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    src = open(os.path.join(repo, "td-install")).read()
+    check(
+        "td-install refreshes itself before re-entering the container",
+        "_self_update(args)" in src and src.index("_self_update(args)") < src.index("is_container_install()"),
+    )
+    check("td-install refreshes itself when update is picked from the menu", src.count("_self_update(args)\n") == 2)
+
+
 def test_release_version_consistency():
     print("\n\u2500\u2500 Release version consistency \u2500\u2500")
     import re
@@ -2879,6 +3011,7 @@ def main():
     test_aur_launcher_parity()
     test_aur_launcher_license_preservation()
     test_install_sh_sync()
+    test_self_update()
     test_release_version_consistency()
     test_proton11_runner()
 

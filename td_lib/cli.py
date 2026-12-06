@@ -26,7 +26,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="action",
         action="store_const",
         const="update",
-        help="Update launcher, winetricks, DXVK, and UI fixes",
+        help=(
+            "Update the installer itself (the cached copy the one-liner made), then "
+            "the launcher, winetricks, DXVK / the Proton runner files, and UI fixes"
+        ),
     )
     action.add_argument(
         "--uninstall",
@@ -100,6 +103,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "With --runner proton11: also download NVIDIA's Video Effects SDK "
             "(~770 MB) used by the NVIDIA Background / Denoise / Upscaler TOPs"
         ),
+    )
+    opts.add_argument(
+        "--no-self-update",
+        dest="no_self_update",
+        action="store_true",
+        help="With --update: keep this version of the installer, do not fetch a newer one",
     )
     opts.add_argument(
         "--no-dxvk",

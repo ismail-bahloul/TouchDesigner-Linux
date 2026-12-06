@@ -80,6 +80,12 @@ def main():
         print(f"td-install {__version__}")
         return
 
+    # An update first refreshes the installer cache and restarts with the new code,
+    # so fixes made since the install reach the update (before the container
+    # re-entry: the container runs the same shared clone)
+    if args.action == "update":
+        _self_update(args)
+
     # ── Container mode (Distrobox) ──
     # The marker left by a container install makes every later command re-enter
     # the container by itself: `td-install update` is `--container update` there.
@@ -143,6 +149,7 @@ def main():
                 if args.non_interactive:
                     break
             case "update":
+                _self_update(args)
                 run_update(args)
                 args.action = None
                 if args.non_interactive:
@@ -164,6 +171,19 @@ def main():
             except (EOFError, KeyboardInterrupt):
                 print()
                 break
+
+
+def _self_update(args):
+    """Refresh the cached installer and restart it with ``--update`` if it changed."""
+    from td_lib.selfupdate import self_update
+
+    if getattr(args, "self_update_checked", False):
+        return
+    args.self_update_checked = True
+    argv = list(sys.argv[1:])
+    if "--update" not in argv:
+        argv.append("--update")  # picked from the menu
+    self_update(argv, os.path.abspath(__file__), disabled=args.no_self_update)
 
 
 def _show_menu(args):

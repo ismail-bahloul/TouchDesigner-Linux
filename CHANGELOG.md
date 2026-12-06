@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **`td-install --update` updates the installer first.** The `td-install` command added in
+  1.9.1 runs the copy of the installer the one-liner cached in
+  `~/.local/share/touchdesigner-linux/source`, and nothing refreshed that copy, so an update
+  kept running the code of the first install (the Flex / Flow files of 1.10.0, for example,
+  were never installed that way). Now an update (`--update`, or Update in the menu) fetches
+  the cache the same way `install.sh` does and restarts with the new code. Only that cache is
+  touched: the AUR package and a developer clone are left alone. Offline or without git it
+  goes on with the current version, and `--no-self-update` skips it.
+
 ## [1.10.0] - 2026-12-06
 
 ### Added
