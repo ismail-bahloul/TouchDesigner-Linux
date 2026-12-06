@@ -2199,6 +2199,90 @@ def test_self_update():
     check("td-install refreshes itself when update is picked from the menu", src.count("_self_update(args)\n") == 2)
 
 
+def test_td_installer_formats():
+    print("\n\u2500\u2500 TouchDesigner installer formats \u2500\u2500")
+    import contextlib
+    import io
+
+    from td_lib import touchdesigner as td
+    from td_lib import wine
+
+    tmp = tempfile.mkdtemp()
+    fakebin = os.path.join(tmp, "bin")
+    os.makedirs(fakebin)
+    prefix = os.path.join(tmp, "prefix")
+    log = os.path.join(tmp, "calls.log")
+
+    def fake(name, body):
+        path = os.path.join(fakebin, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/bash\n" + body)
+        os.chmod(path, 0o755)
+
+    # 7z: "inno7" lists PE sections only; "old" is a 7z archive around the Inno Setup exe
+    fake("7z", f"""echo "7z $*" >> {log}
+exe=""; out=""
+for a in "$@"; do case "$a" in -o*) out="${{a#-o}}";; *.exe) exe="$a";; esac; done
+if [ "$1" = l ]; then
+  echo "Path = $exe"
+  case "$exe" in *inno7*) echo "Path = .text"; echo "Path = .rsrc/1033/ICON/1";;
+                 *) echo "Path = [0]"; echo "Path = setup-1.bin"; echo "Path = setup.exe";; esac
+  exit 0
+fi
+mkdir -p "$out" && echo x > "$out/$(basename "$exe")"
+""")
+    # innoextract: works, unless the installer is called "*badinno*"
+    fake("innoextract", f"""echo "innoextract $*" >> {log}
+case "$*" in *badinno*) exit 1;; esac
+d=""; while [ $# -gt 0 ]; do [ "$1" = -d ] && d="$2"; shift; done
+mkdir -p "$d/\\$/app/bin" && echo td > "$d/\\$/app/bin/TouchDesigner.exe"
+""")
+    # wine64 running the installer: honors /DIR and scribbles over the license dir
+    fake("wine64", f"""echo "wine64 $* OVERRIDES=$WINEDLLOVERRIDES" >> {log}
+for a in "$@"; do case "$a" in /DIR=*) dir="${{a#/DIR=C:\\\\Program Files\\\\}}";; esac; done
+mkdir -p "{prefix}/drive_c/Program Files/$dir/bin" && echo td > "{prefix}/drive_c/Program Files/$dir/bin/TouchDesigner.exe"
+echo overwritten > "{prefix}/drive_c/ProgramData/Derivative/license.dat"
+""")
+    lic_dir = os.path.join(prefix, "drive_c", "ProgramData", "Derivative")
+    os.makedirs(lic_dir)
+
+    saved = (td.WINE_PREFIX, td.WINETRICKS_TMP, wine._wine_env, os.environ["PATH"])
+    try:
+        td.WINE_PREFIX = prefix
+        td.WINETRICKS_TMP = os.path.join(tmp, "wtmp")
+        os.environ["PATH"] = fakebin + os.pathsep + os.environ["PATH"]
+        wine._wine_env = lambda: {"wine64": os.path.join(fakebin, "wine64"),
+                                  "env": dict(os.environ, WINEDLLOVERRIDES="mscoree=")}
+
+        def install(name, version):
+            open(log, "w").close()
+            with open(os.path.join(lic_dir, "license.dat"), "w") as f:
+                f.write("my key")
+            exe = os.path.join(tmp, name)
+            open(exe, "w").close()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                ok = td.install_touchdesigner(exe, version)
+            calls = open(log).read()
+            installed = os.path.isfile(os.path.join(prefix, "drive_c", "Program Files", f"TouchDesigner {version}", "bin", "TouchDesigner.exe"))
+            return ok and installed, calls
+
+        ok, calls = install("TouchDesigner.inno7.exe", "2025.33500")
+        check("installer: an Inno Setup 7 exe is installed by running it in Wine", ok and "wine64 " in calls)
+        check("installer: Inno Setup 7 is not unpacked with 7z first", "7z x" not in calls and "innoextract" not in calls)
+        check("installer: silent flags and versioned /DIR", "/VERYSILENT" in calls and "/DIR=C:\\Program Files\\TouchDesigner 2025.33500" in calls)
+        check("installer: no shortcuts in the real desktop menu", "winemenubuilder.exe=d" in calls and "mscoree=" in calls)
+        check("installer: the license survives the Windows installer", open(os.path.join(lic_dir, "license.dat")).read() == "my key")
+
+        ok, calls = install("TouchDesigner.old.exe", "2025.33230")
+        check("installer: an older 7z-wrapped installer is still unpacked", ok and "innoextract" in calls and "wine64" not in calls)
+
+        ok, calls = install("TouchDesigner.badinno.exe", "2025.40000")
+        check("installer: innoextract failing falls back to the installer in Wine", ok and "innoextract" in calls and "wine64" in calls)
+    finally:
+        td.WINE_PREFIX, td.WINETRICKS_TMP, wine._wine_env, os.environ["PATH"] = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_release_version_consistency():
     print("\n\u2500\u2500 Release version consistency \u2500\u2500")
     import re
@@ -3012,6 +3096,7 @@ def main():
     test_aur_launcher_license_preservation()
     test_install_sh_sync()
     test_self_update()
+    test_td_installer_formats()
     test_release_version_consistency()
     test_proton11_runner()
 

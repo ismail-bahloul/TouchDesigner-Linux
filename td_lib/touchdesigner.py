@@ -1,5 +1,6 @@
 """TouchDesigner download, version selection, and installation."""
 
+import contextlib
 import os
 import re
 import shutil
@@ -46,8 +47,10 @@ TD_INSTALL_DIR = os.path.join(WINE_PREFIX, "drive_c", "Program Files", "TouchDes
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0"
 
 
-def _run_with_progress(cmd: list[str], label: str = "") -> subprocess.CompletedProcess:
-    """Run a command with a heartbeat progress message every 10 seconds."""
+def _run_with_progress(
+    cmd: list[str], label: str = "", env: dict | None = None, timeout: int = 600, every: int = 10
+) -> subprocess.CompletedProcess:
+    """Run a command with a heartbeat progress message every ``every`` seconds."""
     import time
 
     stop_heartbeat = threading.Event()
@@ -56,7 +59,7 @@ def _run_with_progress(cmd: list[str], label: str = "") -> subprocess.CompletedP
         start = time.time()
         while not stop_heartbeat.is_set():
             elapsed = int(time.time() - start)
-            if elapsed > 0 and elapsed % 10 == 0:
+            if elapsed > 0 and elapsed % every == 0:
                 info(f"{label} ({elapsed}s)")
             time.sleep(1)
 
@@ -64,7 +67,10 @@ def _run_with_progress(cmd: list[str], label: str = "") -> subprocess.CompletedP
     thread.start()
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, env=env,
+        )
         return result
     finally:
         stop_heartbeat.set()
@@ -342,43 +348,72 @@ def download_touchdesigner(
 # ── Installation (7z + innoextract) ──────────────────────────────────────────
 
 
-def install_touchdesigner(exe_path: str, version: str | None = None) -> bool:
+@contextlib.contextmanager
+def _keep_derivative_license():
+    """Restore C:\\ProgramData\\Derivative (the license) as it was before the block."""
+    derivative_dir = os.path.join(WINE_PREFIX, "drive_c", "ProgramData", "Derivative")
+    bak_dir = None
+    if os.path.isdir(derivative_dir):
+        bak_dir = tempfile.mkdtemp(prefix="td_license_bak_")
+        shutil.copytree(derivative_dir, os.path.join(bak_dir, "Derivative"), symlinks=True)
+    try:
+        yield
+    finally:
+        if bak_dir:
+            shutil.rmtree(derivative_dir, ignore_errors=True)
+            shutil.copytree(os.path.join(bak_dir, "Derivative"), derivative_dir, symlinks=True)
+            safe_rm(bak_dir)
+
+
+def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
+    """Run TouchDesigner's own (Inno Setup) installer silently in the prefix.
+
+    For installers innoextract cannot unpack. Same result as the extraction path:
+    the files in ``install_dir``, plus the installer's registry keys and shortcuts
+    inside the prefix. Takes a few minutes.
     """
-    Extract the TouchDesigner installer into the Wine prefix using 7z + innoextract.
-    Installs to a versioned directory: 'TouchDesigner {version}/'
-    Returns True on success.
+    from .wine import _wine_env
+
+    wine = _wine_env()
+    env = wine["env"]
+    # The installer creates Start Menu / Desktop shortcuts: keep Wine from turning
+    # them into entries in the real desktop menu (Proton already disables it)
+    overrides = [o for o in env.get("WINEDLLOVERRIDES", "").split(";") if o]
+    env["WINEDLLOVERRIDES"] = ";".join(overrides + ["winemenubuilder.exe=d"])
+
+    win_dir = "C:\\Program Files\\" + os.path.basename(install_dir)
+    info("This installer is too new for innoextract: running it silently in Wine instead")
+    info("This takes a few minutes, with no window")
+    with _keep_derivative_license():
+        result = _run_with_progress(
+            [wine["wine64"], setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+             "/SP-", f"/DIR={win_dir}"],
+            "Installing TouchDesigner...", env=env, timeout=3600, every=30,
+        )
+    if not os.path.isfile(os.path.join(install_dir, "bin", "TouchDesigner.exe")):
+        error(f"The TouchDesigner installer did not complete (exit code {result.returncode})")
+        tail = (result.stderr or result.stdout or "").strip().splitlines()[-5:]
+        for line in tail:
+            info(f"  {line}")
+        return False
+    return True
+
+
+def _extract_with_innoextract(exe_path: str, install_dir: str) -> bool | None:
+    """Unpack the installer into ``install_dir`` with 7z + innoextract.
+
+    True on success, False on an error, None when this installer format is not
+    supported (the caller then runs the installer itself).
     """
-    # Detect version from filename if not provided
-    if not version:
-        basename = os.path.basename(exe_path)
-        m = re.search(r"(\d{4}\.\d+)", basename)
-        if m:
-            version = m.group(1)
-
-    if version:
-        install_dir = os.path.join(
-            WINE_PREFIX, "drive_c", "Program Files", f"TouchDesigner {version}"
-        )
-    else:
-        install_dir = os.path.join(
-            WINE_PREFIX, "drive_c", "Program Files", "TouchDesigner"
-        )
-
-    td_exe_path = os.path.join(install_dir, "bin", "TouchDesigner.exe")
-    if os.path.isfile(td_exe_path):
-        success(f"TouchDesigner {version or ''} already installed at: {install_dir}")
-        return True
-
-    # Check required tools
-    if not shutil.which("7z"):
-        error("7z (p7zip) is required for installation")
-        info("Install it with your package manager, then re-run.")
-        raise SystemExit(1)
-
-    if not shutil.which("innoextract"):
-        error("innoextract is required for installation")
-        info("Install it with your package manager, then re-run.")
-        raise SystemExit(1)
+    # Older installers are a 7z archive around the Inno Setup .exe. A plain Inno
+    # Setup executable lists as PE sections only: do not unpack gigabytes for nothing
+    listing = subprocess.run(
+        ["7z", "l", "-slt", exe_path], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=120,
+    )
+    entries = [line[7:] for line in listing.stdout.splitlines() if line.startswith("Path = ")]
+    if not any(e.lower().endswith(".exe") and "/" not in e and e != exe_path for e in entries[1:]):
+        return None
 
     ensure_dir(WINETRICKS_TMP)
     extract_root = tempfile.mkdtemp(dir=WINETRICKS_TMP, prefix="td_install_")
@@ -405,8 +440,9 @@ def install_touchdesigner(exe_path: str, version: str | None = None) -> bool:
                 break
 
         if not inner_exe:
-            error("No inner Inno Setup installer found in the archive")
-            return False
+            # Since 2025.33500 the installer is a single Inno Setup 7 executable,
+            # not a 7z archive around one, and innoextract cannot read that format
+            return None
 
         # Step 2: innoextract
         info("Extracting TouchDesigner (innoextract)...")
@@ -418,8 +454,8 @@ def install_touchdesigner(exe_path: str, version: str | None = None) -> bool:
             "Extracting TouchDesigner files...",
         )
         if result.returncode != 0:
-            error("Failed to extract Inno Setup installer")
-            return False
+            # A setup format innoextract does not know yet
+            return None
 
         # Verify structure
         app_dir = os.path.join(extract_inno, "$", "app")
@@ -474,6 +510,52 @@ def install_touchdesigner(exe_path: str, version: str | None = None) -> bool:
 
     finally:
         safe_rm(extract_root)
+    return True
+
+
+def install_touchdesigner(exe_path: str, version: str | None = None) -> bool:
+    """
+    Extract the TouchDesigner installer into the Wine prefix using 7z + innoextract.
+    Installs to a versioned directory: 'TouchDesigner {version}/'
+    Returns True on success.
+    """
+    # Detect version from filename if not provided
+    if not version:
+        basename = os.path.basename(exe_path)
+        m = re.search(r"(\d{4}\.\d+)", basename)
+        if m:
+            version = m.group(1)
+
+    if version:
+        install_dir = os.path.join(
+            WINE_PREFIX, "drive_c", "Program Files", f"TouchDesigner {version}"
+        )
+    else:
+        install_dir = os.path.join(
+            WINE_PREFIX, "drive_c", "Program Files", "TouchDesigner"
+        )
+
+    td_exe_path = os.path.join(install_dir, "bin", "TouchDesigner.exe")
+    if os.path.isfile(td_exe_path):
+        success(f"TouchDesigner {version or ''} already installed at: {install_dir}")
+        return True
+
+    # Check required tools
+    if not shutil.which("7z"):
+        error("7z (p7zip) is required for installation")
+        info("Install it with your package manager, then re-run.")
+        raise SystemExit(1)
+
+    if not shutil.which("innoextract"):
+        error("innoextract is required for installation")
+        info("Install it with your package manager, then re-run.")
+        raise SystemExit(1)
+
+    extracted = _extract_with_innoextract(exe_path, install_dir)
+    if extracted is None:
+        extracted = _install_with_setup_in_wine(exe_path, install_dir)
+    if not extracted:
+        return False
 
     if not os.path.isfile(td_exe_path):
         error(f"TouchDesigner installation failed: {td_exe_path} not found")

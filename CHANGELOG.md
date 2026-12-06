@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **TouchDesigner 2025.33500 (the current "Latest stable") failed to install** with
+  `No inner Inno Setup installer found in the archive`, on every runner. Its installer is a
+  single Inno Setup 7 executable instead of a 7z archive around one, and innoextract (1.9)
+  cannot read that format. When an installer cannot be unpacked, `td-install` now runs it
+  silently in the prefix (`/VERYSILENT`, same versioned folder, about 5 minutes, no window),
+  keeps the license files as they were, and keeps Wine from adding its shortcuts to the
+  desktop menu. Older installers are still unpacked as before. Checked with 2025.33500 on
+  Soda and on `--runner proton11` (TouchDesigner starts, the runner checks pass).
+
 ## [1.10.1] - 2026-12-06
 
 ### Changed
