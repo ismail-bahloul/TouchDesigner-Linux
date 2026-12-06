@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-06
+
 ### Changed
 
 - **`td-install --update` updates the installer first.** The `td-install` command added in
