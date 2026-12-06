@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-06
+
 ### Added
 
 - **NVIDIA Flex and Flow TOPs work on `--runner proton11`** (NVIDIA GPU). Both share D3D11
