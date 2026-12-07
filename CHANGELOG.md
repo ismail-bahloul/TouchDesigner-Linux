@@ -4,6 +4,19 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.4] - 2026-12-07
+
+### Fixed
+
+- **Web Render TOP: Use Shared Texture works on `--runner proton11`.** With the option on the
+  image stayed black. Two DXVK bugs: `OpenSharedResourceByName` was not implemented (that is
+  how TouchDesigner opens the texture of its Chromium helper), and a texture imported from an
+  NT handle lost its D3DKMT resource, so TouchDesigner could not share it again with its
+  Vulkan renderer. Both are fixed in the patched DXVK of the Flex / Flow set
+  (`patches/dxvk-nt-handle-open.patch`), now a new asset. A local page, an https page and a
+  WebGL demo render with the option on; Flex and Flow give the same results as before. Run
+  `td-install --update` to get it.
+
 ## [1.10.3] - 2026-12-07
 
 ### Documentation
