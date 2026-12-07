@@ -351,6 +351,16 @@ TOE_EXPAND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toeexpand.exe' 2>/dev/
 [ -n "$TOE_EXPAND" ] || TOE_EXPAND="/opt/touchdesigner/td/bin/toeexpand.exe"
 TOE_COLLAPSE="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toecollapse.exe' 2>/dev/null | head -n1 || true)"
 [ -n "$TOE_COLLAPSE" ] || TOE_COLLAPSE="/opt/touchdesigner/td/bin/toecollapse.exe"
+# Run them by their Windows path: on the proton11 runner a Unix path goes through
+# Proton's umu.exe, which opens a console window for each call.
+to_win_path() {{
+    case "$1" in
+        "$WINE_PREFIX/drive_c/"*) local p="${{1#"$WINE_PREFIX/drive_c/"}}"; printf 'C:\\\\%s' "${{p//\\//\\\\}}" ;;
+        *) printf 'Z:%s' "${{1//\\//\\\\}}" ;;
+    esac
+}}
+TOE_EXPAND_W="$(to_win_path "$TOE_EXPAND")"
+TOE_COLLAPSE_W="$(to_win_path "$TOE_COLLAPSE")"
 FIX_FILE="$TD_BASE_DIR/wine_ui_fixes.tox"
 
 # Content fingerprint of an expanded TD folder's logic (DAT scripts only:
@@ -373,7 +383,7 @@ check_and_patch_toe() {{
     WINE_TOE="z:${{TOE_PATH//\\/\\\\\\\\}}"
 
     rm -rf "$DIR_PATH" "$TOC_PATH" 2>/dev/null || true
-    WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND" "$WINE_TOE" >/dev/null 2>&1 || true
+    WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND_W" "$WINE_TOE" >/dev/null 2>&1 || true
     local NEEDS_PATCH=false
     if [ -n "$FIX_FP" ]; then
         # Version-aware: repatch if the injected fix differs from the current one
@@ -389,14 +399,14 @@ check_and_patch_toe() {{
         mkdir -p "$BACKUP_DIR" 2>/dev/null || true
         local UNIQUE_BAK_NAME="${{TOE_PATH//\\//_}}.bak"
         cp -f "$TOE_PATH" "$BACKUP_DIR/$UNIQUE_BAK_NAME" 2>/dev/null || true
-        WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND" "$WINE_TOE" >/dev/null 2>&1 || true
+        WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND_W" "$WINE_TOE" >/dev/null 2>&1 || true
         if [ -d "$DIR_PATH" ]; then
             local MERGE_TMP="$(mktemp -d "/tmp/td_merge_toe.XXXXXX" 2>/dev/null || true)"
             if [ -n "$MERGE_TMP" ]; then
                 local MERGE_FIX="$MERGE_TMP/fix.tox"
                 cp -f "$FIX_FILE" "$MERGE_FIX" 2>/dev/null || true
                 local WINE_MFIX="z:${{MERGE_FIX//\\/\\\\\\\\}}"
-                WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND" "$WINE_MFIX" >/dev/null 2>&1 || true
+                WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND_W" "$WINE_MFIX" >/dev/null 2>&1 || true
                 if [ -d "$MERGE_FIX.dir" ]; then
                     rm -rf "$DIR_PATH/wine_ui_fixes" 2>/dev/null || true
                     cp -rf "$MERGE_FIX.dir/"* "$DIR_PATH/" 2>/dev/null || true
@@ -409,7 +419,7 @@ check_and_patch_toe() {{
             for entry in "${{FIX_ENTRIES[@]}}"; do
                 echo "$entry" >> "$TOC_PATH"
             done
-            WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_COLLAPSE" "$WINE_TOE" >/dev/null 2>&1 || true
+            WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_COLLAPSE_W" "$WINE_TOE" >/dev/null 2>&1 || true
         else
             # Surface patch failures instead of staying silent (broken fonts
             # with no trace)
@@ -425,7 +435,7 @@ if [ -z "$NO_PATCH" ] && [ -f "$TOE_EXPAND" ] && [ -f "$TOE_COLLAPSE" ] && [ -f 
         FIX_COPY="$FIX_TMPDIR/fix.tox"
         cp -f "$FIX_FILE" "$FIX_COPY" 2>/dev/null || true
         WINE_FIX_COPY="z:${{FIX_COPY//\\/\\\\\\\\}}"
-        WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND" "$WINE_FIX_COPY" >/dev/null 2>&1 || true
+        WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND_W" "$WINE_FIX_COPY" >/dev/null 2>&1 || true
 
         if [ -d "$FIX_COPY.dir" ]; then
             FIX_ENTRIES=()

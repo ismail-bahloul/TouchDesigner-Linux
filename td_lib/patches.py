@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 from .utils import TD_BASE_DIR, info, safe_rm
-from .wine import RUNNER_DIR, WINE_PREFIX
+from .wine import RUNNER_DIR, WINE_PREFIX, wine_path
 
 
 def patch_toe_projects_in_drive() -> None:
@@ -52,8 +52,8 @@ def patch_toe_projects_in_drive() -> None:
     env["PATH"] = f"{os.path.join(RUNNER_DIR, 'bin')}:{env.get('PATH', '')}"
 
     def _wine_run(args: list[str], **kwargs):
-        """Run a command via wine64."""
-        return subprocess.run([wine64] + args, env=env, capture_output=True, **kwargs)
+        """Run a TD tool via wine64 (by its Windows path: no console window on proton11)."""
+        return subprocess.run([wine64, wine_path(args[0])] + args[1:], env=env, capture_output=True, **kwargs)
 
     # Read fix entries
     fix_entries = []

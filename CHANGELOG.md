@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Console windows flashing on the first launch with `--runner proton11`.** The launcher runs
+  TouchDesigner's `toeexpand` / `toecollapse` to put the font fix into the startup project, and
+  gave them by their Unix path. Proton then starts them through its `umu.exe`, which opens a
+  console window for each call: windows popping up and closing for about a minute before
+  TouchDesigner, which looks suspicious. They now run by their Windows path (`C:\...`): no
+  window, and the first launch is about twice as fast (TouchDesigner up after ~30 s instead of
+  ~60 s in a test install). Same for `td-install --patch-toe` and `--pip`. Soda was not affected.
+
 ## [1.10.4] - 2026-12-07
 
 ### Fixed

@@ -2498,6 +2498,46 @@ def test_subprocess_lenient_decode():
 # =============================================================================
 
 
+def test_windows_tool_paths():
+    """TD's console tools run by their Windows path (no console window on proton11)."""
+    print("\n=== TD tools by Windows path ===")
+    import subprocess as sp
+    import tempfile as tf
+    from td_lib import launcher, wine
+
+    pfx = wine.WINE_PREFIX
+    check("wine_path: inside the prefix -> C:",
+          wine.wine_path(os.path.join(pfx, "drive_c", "Program Files", "TD 1", "bin", "python.exe"))
+          == "C:\\Program Files\\TD 1\\bin\\python.exe")
+    check("wine_path: outside the prefix -> Z:", wine.wine_path("/opt/td/bin/x.exe") == "Z:\\opt\\td\\bin\\x.exe")
+
+    tmp = tf.mkdtemp(prefix="td_winpath_")
+    saved = (launcher.LAUNCHER_PATH, launcher.TD_COMMAND, launcher.create_installer_command)
+    try:
+        launcher.LAUNCHER_PATH = os.path.join(tmp, "launch.sh")
+        launcher.TD_COMMAND = os.path.join(tmp, "touchdesigner")
+        launcher.create_installer_command = lambda: None
+        launcher.create_launcher_script()
+        text = open(launcher.LAUNCHER_PATH).read()
+    finally:
+        launcher.LAUNCHER_PATH, launcher.TD_COMMAND, launcher.create_installer_command = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    check("launcher never runs toeexpand/toecollapse by Unix path",
+          '"$WINE64_BIN" "$TOE_EXPAND" ' not in text and '"$WINE64_BIN" "$TOE_COLLAPSE" ' not in text
+          and text.count('"$WINE64_BIN" "$TOE_EXPAND_W"') >= 3 and '"$WINE64_BIN" "$TOE_COLLAPSE_W"' in text)
+    start = text.index("to_win_path() {")
+    func = text[start:text.index("\n}\n", start) + 3]
+    out = sp.run(["bash", "-c", "WINE_PREFIX=/p\n" + func
+                  + "to_win_path '/p/drive_c/Program Files/TD 1/bin/toeexpand.exe'; echo; to_win_path /opt/td/x.exe"],
+                 capture_output=True, text=True).stdout.splitlines()
+    check("launcher to_win_path converts both kinds",
+          out == ["C:\\Program Files\\TD 1\\bin\\toeexpand.exe", "Z:\\opt\\td\\x.exe"])
+    check("pip and --patch-toe use wine_path",
+          "wine_path(python_exe)" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "td_lib", "pip.py")).read()
+          and "wine_path(args[0])" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "td_lib", "patches.py")).read())
+
+
 def test_proton11_runner():
     print("\n\u2500\u2500 Proton runner (--runner proton11) \u2500\u2500")
     import contextlib
@@ -3099,6 +3139,7 @@ def main():
     test_td_installer_formats()
     test_release_version_consistency()
     test_proton11_runner()
+    test_windows_tool_paths()
 
     total = PASS + FAIL
     print(f"\n{'=' * 60}")

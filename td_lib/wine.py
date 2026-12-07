@@ -26,6 +26,20 @@ from .utils import (
 
 RUNNER_DIR = os.path.join(TD_BASE_DIR, "runner")
 WINE_PREFIX = os.path.join(TD_BASE_DIR, "prefix")
+
+
+def wine_path(path: str, prefix: str = WINE_PREFIX) -> str:
+    """Windows path of ``path`` for running it through Wine: C:\\... inside the prefix, Z:\\... outside.
+
+    On the proton11 runner a program given by its Unix path is started through Proton's
+    umu.exe, which opens a console window for console tools (toeexpand, python): the
+    Windows path runs it directly, with no window and with its output on stdout.
+    """
+    drive_c = os.path.join(os.path.realpath(prefix), "drive_c")
+    real = os.path.realpath(path)
+    if real == drive_c or real.startswith(drive_c + os.sep):
+        return "C:\\" + os.path.relpath(real, drive_c).replace("/", "\\")
+    return "Z:" + real.replace("/", "\\")
 WINETRICKS_BIN = os.path.join(TD_BASE_DIR, "winetricks")
 WINETRICKS_TMP = os.path.join(TD_BASE_DIR, "tmp")
 LOG_DIR = os.path.join(TD_BASE_DIR, "logs")

@@ -17,7 +17,7 @@ import shutil
 import subprocess
 
 from .utils import error, info, success, warning
-from .wine import RUNNER_DIR, WINE_PREFIX
+from .wine import RUNNER_DIR, WINE_PREFIX, wine_path
 
 
 def find_td_python() -> str | None:
@@ -132,7 +132,7 @@ def run_pip(pip_args: list[str]) -> int:
     # Verify pip is available in TD's Python
     wine = _wine_env()
     check_result = subprocess.run(
-        [wine["wine64"], python_exe, "-m", "pip", "--version"],
+        [wine["wine64"], wine_path(python_exe), "-m", "pip", "--version"],
         env=wine["env"],
         capture_output=True,
         text=True,
@@ -145,7 +145,7 @@ def run_pip(pip_args: list[str]) -> int:
         return 1
 
     # Build the pip command
-    cmd = [wine["wine64"], python_exe, "-m", "pip"] + pip_args
+    cmd = [wine["wine64"], wine_path(python_exe), "-m", "pip"] + pip_args
     pip_cmd_str = " ".join(
         f'"{a}"' if " " in a else a for a in ["pip"] + pip_args
     )
