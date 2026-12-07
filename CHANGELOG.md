@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`td-install --pip` used the first TouchDesigner version it found**, not the newest one, when
+  several are installed in the prefix: packages could go into the Python of a version you no
+  longer launch. It now picks the newest version, the one the launcher starts, and honors
+  `TOUCHDESIGNER_EXE_OVERRIDE` like the launcher. The launcher's font-fix step also uses the
+  newest version's `toeexpand` / `toecollapse`.
+
 ## [1.10.5] - 2026-12-07
 
 ### Fixed

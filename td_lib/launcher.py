@@ -347,9 +347,9 @@ if [ -n "$1" ]; then
 fi
 
 # --- Auto-patching .toe files with wine_ui_fixes.tox ---
-TOE_EXPAND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toeexpand.exe' 2>/dev/null | head -n1 || true)"
+TOE_EXPAND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toeexpand.exe' 2>/dev/null | sort -V | tail -n1 || true)"
 [ -n "$TOE_EXPAND" ] || TOE_EXPAND="/opt/touchdesigner/td/bin/toeexpand.exe"
-TOE_COLLAPSE="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toecollapse.exe' 2>/dev/null | head -n1 || true)"
+TOE_COLLAPSE="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toecollapse.exe' 2>/dev/null | sort -V | tail -n1 || true)"
 [ -n "$TOE_COLLAPSE" ] || TOE_COLLAPSE="/opt/touchdesigner/td/bin/toecollapse.exe"
 # Run them by their Windows path: on the proton11 runner a Unix path goes through
 # Proton's umu.exe, which opens a console window for each call.

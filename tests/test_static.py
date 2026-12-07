@@ -2538,6 +2538,33 @@ def test_windows_tool_paths():
           and "wine_path(args[0])" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "td_lib", "patches.py")).read())
 
 
+def test_pip_picks_newest_td():
+    """--pip uses the newest TouchDesigner's Python, like the launcher."""
+    print("\n=== pip: newest TouchDesigner ===")
+    import tempfile as tf
+    from td_lib import pip
+
+    tmp = tf.mkdtemp(prefix="td_pip_")
+    saved = (pip.WINE_PREFIX, os.environ.pop("TOUCHDESIGNER_EXE_OVERRIDE", None))
+    try:
+        pf = os.path.join(tmp, "drive_c", "Program Files")
+        for v in ("TouchDesigner 2025.33500", "TouchDesigner 2025.9000", "TouchDesigner 2023.12000", "TouchDesigner"):
+            os.makedirs(os.path.join(pf, v, "bin"))
+            open(os.path.join(pf, v, "bin", "python.exe"), "w").close()
+            open(os.path.join(pf, v, "bin", "TouchDesigner.exe"), "w").close()
+        pip.WINE_PREFIX = tmp
+        check("newest version wins", pip.find_td_python() == os.path.join(pf, "TouchDesigner 2025.33500", "bin", "python.exe"))
+        os.environ["TOUCHDESIGNER_EXE_OVERRIDE"] = os.path.join(pf, "TouchDesigner 2023.12000", "bin", "TouchDesigner.exe")
+        check("TOUCHDESIGNER_EXE_OVERRIDE is honored",
+              pip.find_td_python() == os.path.join(pf, "TouchDesigner 2023.12000", "bin", "python.exe"))
+    finally:
+        pip.WINE_PREFIX = saved[0]
+        os.environ.pop("TOUCHDESIGNER_EXE_OVERRIDE", None)
+        if saved[1] is not None:
+            os.environ["TOUCHDESIGNER_EXE_OVERRIDE"] = saved[1]
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_proton11_runner():
     print("\n\u2500\u2500 Proton runner (--runner proton11) \u2500\u2500")
     import contextlib
@@ -3140,6 +3167,7 @@ def main():
     test_release_version_consistency()
     test_proton11_runner()
     test_windows_tool_paths()
+    test_pip_picks_newest_td()
 
     total = PASS + FAIL
     print(f"\n{'=' * 60}")

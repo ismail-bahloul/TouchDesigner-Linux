@@ -13,11 +13,18 @@ Usage::
 """
 
 import os
+import re
 import shutil
 import subprocess
 
 from .utils import error, info, success, warning
 from .wine import RUNNER_DIR, WINE_PREFIX, wine_path
+
+
+def _version_key(name: str) -> tuple[int, ...]:
+    """Sort key for "TouchDesigner 2025.33500" style folders (no version sorts lowest)."""
+    nums = re.findall(r"\d+", name)
+    return tuple(int(n) for n in nums) if nums else (-1,)
 
 
 def find_td_python() -> str | None:
@@ -27,15 +34,23 @@ def find_td_python() -> str | None:
     1. Standard curl install: ``$WINE_PREFIX/drive_c/Program Files/TouchDesigner*/``
     2. AUR install: ``/opt/touchdesigner/td/``
 
-    Returns the first ``python.exe`` found, or ``None``.
+    With several TouchDesigner versions in the prefix, the newest one wins, the same
+    version the launcher starts (``TOUCHDESIGNER_EXE_OVERRIDE`` is honored too).
+    Returns ``None`` if no ``python.exe`` is found.
     """
     candidates: list[str] = []
 
-    # 1. Standard curl install (in Wine prefix)
+    override = os.environ.get("TOUCHDESIGNER_EXE_OVERRIDE", "")
+    if override and os.path.isfile(override):
+        p = os.path.join(os.path.dirname(override), "python.exe")
+        if os.path.isfile(p):
+            return p
+
+    # 1. Standard curl install (in Wine prefix), newest version first
     program_files = os.path.join(WINE_PREFIX, "drive_c", "Program Files")
     if os.path.isdir(program_files):
         try:
-            for entry in os.listdir(program_files):
+            for entry in sorted(os.listdir(program_files), key=_version_key, reverse=True):
                 if entry.startswith("TouchDesigner"):
                     for p in [
                         os.path.join(program_files, entry, "bin", "python.exe"),
