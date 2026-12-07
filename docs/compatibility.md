@@ -16,7 +16,7 @@
 | Engine COMP | ❌ | The background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process |
 | Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on `--runner proton11` (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
 | Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on `--runner proton11` |
-| WebRender TOP | ❌ | Web pages do not render (no errors thrown). Known upstream limitation with Chromium-based components in Wine environments. On `--runner proton11` TouchDesigner never even starts its Chromium helper |
+| WebRender TOP | ⚠️ | ❌ on the default Soda runner: web pages do not render (no errors thrown). ✅ on `--runner proton11` at the default settings (pages, https, WebGL). Leave **Use Shared Texture** off there: with it on the image stays black |
 | External installs / integrations | ❓ | Third-party installs, Kinect, extra plugins, and advanced external production pipelines still need broader testing |
 | Python packages (pip) | ⚠️ | Works for pure-Python packages (numpy, opencv, requests). Native extensions (.pyd) may fail under Wine - see troubleshooting |
 | PyTorch (torch, CPU-only) | ⚠️ | Works with `KMP_AFFINITY=disabled` (auto-set in launcher). Tested 2.13.0+cpu on Wine TkG - see [issue #20](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/20) |

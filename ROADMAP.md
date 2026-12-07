@@ -172,10 +172,14 @@ JSON); it needs to be cleaned up and shipped. It would also be how a runner earn
 
 ### 24. NVIDIA Flow / Flex, Web Render under the Wine 11 runner
 
-**Flow and Flex: done (unreleased).** Both share D3D11 resources with Vulkan through keyed mutexes. It needed shared
+**Flow and Flex: done (v1.10.0).** Both share D3D11 resources with Vulkan through keyed mutexes. It needed shared
 buffers in DXVK, an answer to a private NVAPI query (`0x09F22ADF`) in dxvk-nvapi, and three Wine fixes on the Vulkan
 side of keyed mutexes. `--runner proton11` installs the set on NVIDIA GPUs (`patches/README.md`). Next: get the Wine
-and DXVK fixes upstream, so the set is not tied to one Proton build. Web Render never starts its Chromium helper.
+and DXVK fixes upstream, so the set is not tied to one Proton build.
+
+**Web Render: works (checked 2026-12-07)**, at the default settings. An earlier test created the TOP with Active off,
+which is why it looked like TouchDesigner never started its Chromium helper. Still broken: **Use Shared Texture**
+(black image, Chromium and TouchDesigner sharing a GPU texture through NT handles and keyed mutexes in Wine).
 
 ## Long-term
 

@@ -86,7 +86,7 @@ umu-run "$WINEPREFIX/pfx/drive_c/Program Files/Derivative/TouchDesigner/bin/Touc
 - NVIDIA TOPs: Background, Denoise, Upscaler, RTX Video and Video Stream In/Out work with a
   patched nvcuda and NVENC bridge and the NVIDIA Video Effects SDK runtime (see issue #31). Flow and Flex
   need three more patches (DXVK, dxvk-nvapi, Wine), which `--runner proton11` installs. Web Render
-  still doesn't work.
+  works there too, as long as Use Shared Texture stays off.
 
 
 ## Experimental: `td-install --runner proton11`
@@ -148,13 +148,14 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | Font fix (`wine_ui_fixes.tox`) | still needed, the launcher injects it as usual |
 | NVIDIA Flex TOP / Flex Solver COMP | checked 2026-12-06 on that install after `td-install --update`, driver 620.85.02. The Flex snippet's particles fall and settle like on Windows (same GPU, positions within 2 %). Needs the patched DXVK, dxvk-nvapi and Wine set: stock, Flex crashes at init |
 | NVIDIA Flow TOP | same check. The 5 examples of the Flow snippet render, no error. Same set: stock, TouchDesigner dies as soon as Flow runs |
+| Web Render TOP | checked 2026-12-07 (TD 2025.33230 and 2025.33500): a local page, an https page and a WebGL demo render, at the default settings. Leave **Use Shared Texture** off: with it on the image stays black (sharing the texture between Chromium and TouchDesigner fails in Wine) |
 | Projects stored outside `$HOME` | tried with `/var/tmp`. If TouchDesigner cannot see files on another mount, add `export PRESSURE_VESSEL_FILESYSTEMS_RW=/your/path` to `proton11.user.env` (not tried) |
 
 Existing installs get the NVENC fix and the Flex / Flow set with `td-install --update`.
 
 | Does not work | Why |
 |---------------|-----|
-| Web Render TOP | TouchDesigner never starts its Chromium helper |
+| Web Render TOP with **Use Shared Texture** on | black image: the GPU texture Chromium shares with TouchDesigner never arrives. Off (the default) works |
 
 ### Trade-offs
 
