@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.6] - 2026-12-07
+
 ### Fixed
 
 - **`td-install --pip` used the first TouchDesigner version it found**, not the newest one, when
