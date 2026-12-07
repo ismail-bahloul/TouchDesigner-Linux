@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-07
+
+### Documentation
+
+- **Web Render works on `--runner proton11`.** The docs said TouchDesigner never started its
+  Chromium helper there: that came from a test that created the TOP with Active off. With
+  the default settings a local page, an https page and a WebGL demo render (checked on TD
+  2025.33230 and 2025.33500). One option is still broken: **Use Shared Texture** gives a
+  black image, so leave it off. Nothing changes on the default Soda runner.
+
 ## [1.10.2] - 2026-12-06
 
 ### Fixed
