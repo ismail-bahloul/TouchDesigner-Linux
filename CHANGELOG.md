@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.5] - 2026-12-07
+
 ### Fixed
 
 - **Console windows flashing on the first launch with `--runner proton11`.** The launcher runs
