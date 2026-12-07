@@ -127,22 +127,22 @@ _QCAP_FILES = (
 KEYEDMUTEX_PATCHED_URL = os.environ.get(
     "KEYEDMUTEX_PATCHED_URL",
     "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
-    f"runner-assets/keyedmutex-{PROTON11_NAME}.tar.gz",
+    f"runner-assets/keyedmutex-{PROTON11_NAME}-2.tar.gz",
 )
 KEYEDMUTEX_PATCHED_SHA256 = os.environ.get(
     "KEYEDMUTEX_PATCHED_SHA256",
-    "ef1099b7fd16dbc532de80a0c0900fc70d79e42bf10fccc1f13547380a006f0e",
+    "0f1e0219827a794a8c44b6813baef6f6ec07edbca21c7d70f17daf248d7ce236",
 )
 _KEYEDMUTEX_FILES = (
     (
         "d3d11.dll",
         os.path.join("files", "lib", "wine", "dxvk", "x86_64-windows", "d3d11.dll"),
-        "a274afe2765e2f355ad06cc72412854c6a3ab584930afe8eb689d0fa3dcfdc07",
+        "0413a6751aa0f2c9d49c90c235084c6ea12b62fc642e9792c8fbf4e85878caaa",
     ),
     (
         "dxgi.dll",
         os.path.join("files", "lib", "wine", "dxvk", "x86_64-windows", "dxgi.dll"),
-        "c6089bee91b430d39d5778d129123d027b3323032e3af759ca0a0ab5bf94708b",
+        "54cba1a0b0d1b81feec496d3aa1b966095fb2369b792d16b390d14ad09955039",
     ),
     (
         "nvapi64.dll",
@@ -757,7 +757,7 @@ def install_patched_keyedmutex() -> bool:
     """Replace DXVK, dxvk-nvapi and two Wine libraries with the builds Flex and Flow need."""
     return _install_patched_set(
         "keyedmutex", KEYEDMUTEX_PATCHED_URL, KEYEDMUTEX_PATCHED_SHA256, _KEYEDMUTEX_FILES,
-        what="D3D11 / Vulkan sharing (DXVK, NVAPI, Wine)", effect="NVIDIA Flex and Flow TOPs enabled",
+        what="D3D11 / Vulkan sharing (DXVK, NVAPI, Wine)", effect="NVIDIA Flex and Flow TOPs, Web Render shared textures",
         failure="the NVIDIA Flex and Flow TOPs will not work",
     )
 

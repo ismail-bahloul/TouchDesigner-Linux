@@ -174,10 +174,12 @@ release asset (checksum pinned in `td_lib/runner.py`) and keeps the stock file a
 nvenc is derived from Wine Staging code and is licensed under the LGPL 2.1 or later; the patch,
 the upstream commit and the recipe above are the corresponding source of the binary.
 
-## NVIDIA Flex and Flow: three patches, one set
+## NVIDIA Flex, Flow and Web Render shared textures: one set
 
 `dxvk-shared-buffers.patch`, `dxvk-nvapi-flex-query.patch` and `wine-keyed-mutex.patch` make the
 NVIDIA Flex TOP / Flex Solver COMP and the NVIDIA Flow TOP work on the `--runner proton11` runner.
+`dxvk-nt-handle-open.patch` (on top of the first one) makes the Web Render TOP's **Use Shared
+Texture** option work.
 Both share D3D11 resources with TouchDesigner's Vulkan renderer (Flex its particle buffers, Flow
 its textures) and synchronize them with keyed mutexes. Three layers were broken.
 
@@ -207,6 +209,21 @@ What they change:
   1 and 2 are still in upstream Wine master; 3 is only in Valve's tree. A small test program
   (D3D11 keyed mutex texture, Vulkan acquire / release, D3D11 acquire) passes on Windows, fails
   on stock Proton 11 and passes with this patch.
+- **DXVK** (`dxvk-nt-handle-open.patch`, applied after `dxvk-shared-buffers.patch`). With Use
+  Shared Texture on, the Web Render helper (Chromium) creates a keyed mutex texture with a
+  *named* NT handle, TouchDesigner opens it by name and shares it again with its Vulkan
+  renderer. Two things failed:
+  1. `ID3D11Device1::OpenSharedResourceByName` was not implemented. It now looks the name up
+     with `D3DKMTOpenNtHandleFromName` (same `\Sessions\N\BaseNamedObjects\` prefix that
+     `CreateSharedHandle` uses) and opens the handle like `OpenSharedResource1`.
+  2. After importing memory from an NT handle, DXVK asked the imported Vulkan memory for a
+     handle again to set up its D3DKMT resource. Wine has none to give for imported memory
+     (NULL), so the texture had no D3DKMT resource and sharing it again failed
+     (`Unsupported object count / types / handles`): black image. DXVK now uses the handle it
+     imported from.
+
+  Web Render with Use Shared Texture: black before, a local page, an https page and a WebGL
+  demo render after, same as with the option off.
 
 Measured on the `--runner proton11` runner (RTX 3070 Laptop, driver 620.85.02, TD 2025.33230):
 
@@ -238,6 +255,7 @@ for p in dxgi-defer-initial-fullscreen-for-probe-swapchains dxgi-follow-d3d12-fu
     patch -Np1 < ../patches/dxvk/$p.patch
 done
 patch -Np1 < /path/to/dxvk-shared-buffers.patch
+patch -Np1 < /path/to/dxvk-nt-handle-open.patch
 meson setup build64 --cross-file build-win64.txt --buildtype release \
     -Denable_d3d8=false -Denable_d3d9=false -Denable_d3d10=false
 ninja -C build64 src/d3d11/d3d11.dll src/dxgi/dxgi.dll
@@ -267,7 +285,7 @@ Strip the DLLs with `x86_64-w64-mingw32-strip` and the `.so` files with `strip`.
 in the runner's `files/lib/wine/`: `dxvk/x86_64-windows/d3d11.dll` and `dxgi.dll`,
 `nvapi/x86_64-windows/nvapi64.dll`, `x86_64-unix/win32u.so` and `winevulkan.so`.
 
-`td-install` downloads them as the `keyedmutex-DAW-GE-Proton11-6c.tar.gz` release asset
+`td-install` downloads them as the `keyedmutex-DAW-GE-Proton11-6c-2.tar.gz` release asset
 (checksums pinned in `td_lib/runner.py`), on an NVIDIA GPU only, replaces the five together and
 keeps the stock files as `*.orig`. Only valid for that runner build: `win32u.so` must match the
 build's other Wine libraries and wineserver.

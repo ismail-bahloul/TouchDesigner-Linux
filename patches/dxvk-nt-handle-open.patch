@@ -1,0 +1,169 @@
+diff --git a/src/d3d11/d3d11_device.cpp b/src/d3d11/d3d11_device.cpp
+index 97df7a07..75d34351 100644
+--- a/src/d3d11/d3d11_device.cpp
++++ b/src/d3d11/d3d11_device.cpp
+@@ -1627,9 +1627,41 @@ namespace dxvk {
+           REFIID      returnedInterface, 
+           void**      ppResource) {
+     InitReturnPtr(ppResource);
+-    
+-    Logger::err("D3D11Device::OpenSharedResourceByName: Not implemented");
+-    return E_NOTIMPL;
++
++    if (!lpName)
++      return E_INVALIDARG;
++
++    /* same name CreateSharedHandle gives the object */
++    WCHAR buffer[MAX_PATH];
++    DWORD session, len, nameLen = wcslen(lpName);
++    ProcessIdToSessionId(GetCurrentProcessId(), &session);
++    len = swprintf(buffer, ARRAYSIZE(buffer), L"\\Sessions\\%u\\BaseNamedObjects\\", session);
++    if (len + nameLen >= ARRAYSIZE(buffer))
++      return E_INVALIDARG;
++    memcpy(buffer + len, lpName, (nameLen + 1) * sizeof(WCHAR));
++
++    UNICODE_STRING nameStr;
++    nameStr.Length = (len + nameLen) * sizeof(WCHAR);
++    nameStr.MaximumLength = nameStr.Length + sizeof(WCHAR);
++    nameStr.Buffer = buffer;
++
++    OBJECT_ATTRIBUTES attr = { };
++    attr.Length = sizeof(attr);
++    attr.ObjectName = &nameStr;
++    attr.Attributes = OBJ_CASE_INSENSITIVE;
++
++    D3DKMT_OPENNTHANDLEFROMNAME open = { };
++    open.dwDesiredAccess = dwDesiredAccess;
++    open.pObjAttrib = &attr;
++
++    if (D3DKMTOpenNtHandleFromName(&open) || !open.hNtHandle) {
++      Logger::warn(str::format("D3D11Device::OpenSharedResourceByName: Failed to open ", str::fromws(lpName)));
++      return E_INVALIDARG;
++    }
++
++    HRESULT hr = OpenSharedResource1(open.hNtHandle, returnedInterface, ppResource);
++    CloseHandle(open.hNtHandle);
++    return hr;
+   }
+ 
+ 
+diff --git a/src/dxvk/dxvk_memory.cpp b/src/dxvk/dxvk_memory.cpp
+index ad39c033..2afbc256 100644
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -334,7 +334,7 @@ namespace dxvk {
+   }
+ 
+ 
+-  void DxvkResourceAllocation::initKmtHandles(VkExternalMemoryHandleTypeFlagBits handleType) {
++  void DxvkResourceAllocation::initKmtHandles(VkExternalMemoryHandleTypeFlagBits handleType, HANDLE importHandle) {
+ #ifdef _WIN32
+     auto device = m_allocator->device();
+     auto vk = device->vkd();
+@@ -346,7 +346,13 @@ namespace dxvk {
+     D3DDDI_OPENALLOCATIONINFO2 alloc = { };
+     HANDLE sharedHandle = INVALID_HANDLE_VALUE;
+ 
+-    if (vk->vkGetMemoryWin32HandleKHR(vk->device(), &handleInfo, &sharedHandle) != VK_SUCCESS) {
++    /* Memory imported from an NT handle has nothing to export: use the imported handle */
++    bool ntImport = importHandle && !(handleType & (VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT
++                                                  | VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_KMT_BIT));
++
++    if (ntImport && !DuplicateHandle(GetCurrentProcess(), importHandle, GetCurrentProcess(), &sharedHandle, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
++      Logger::warn("DxvkMemoryAllocator::createImageResource: Failed to duplicate imported handle");
++    } else if (!ntImport && vk->vkGetMemoryWin32HandleKHR(vk->device(), &handleInfo, &sharedHandle) != VK_SUCCESS) {
+       Logger::warn("DxvkMemoryAllocator::createImageResource: Failed to get shared handle for memory");
+     } else if (handleInfo.handleType & VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT) {
+       D3DKMT_OPENRESOURCE open = { };
+@@ -1274,8 +1280,16 @@ namespace dxvk {
+       }
+     }
+ 
+-    if (allocationInfo.handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_FLAG_BITS_MAX_ENUM)
+-      allocation->initKmtHandles(allocationInfo.handleType);
++    if (allocationInfo.handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_FLAG_BITS_MAX_ENUM) {
++      HANDLE importHandle = nullptr;
++
++      for (auto s = reinterpret_cast<const VkBaseInStructure*>(next); s; s = s->pNext) {
++        if (s->sType == VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR)
++          importHandle = reinterpret_cast<const VkImportMemoryWin32HandleInfoKHR*>(s)->handle;
++      }
++
++      allocation->initKmtHandles(allocationInfo.handleType, importHandle);
++    }
+ 
+     return allocation;
+   }
+diff --git a/src/dxvk/dxvk_memory.h b/src/dxvk/dxvk_memory.h
+index 0bd10e0a..8748d278 100644
+--- a/src/dxvk/dxvk_memory.h
++++ b/src/dxvk/dxvk_memory.h
+@@ -680,7 +680,7 @@ namespace dxvk {
+     DxvkResourceAllocation*     m_prevInChunk = nullptr;
+     DxvkResourceAllocation*     m_nextInChunk = nullptr;
+ 
+-    void initKmtHandles(VkExternalMemoryHandleTypeFlagBits handleType);
++    void initKmtHandles(VkExternalMemoryHandleTypeFlagBits handleType, HANDLE importHandle = nullptr);
+ 
+     void destroyBufferViews();
+ 
+diff --git a/src/util/util_gdi.cpp b/src/util/util_gdi.cpp
+index 988d9d7b..da0c5e87 100644
+--- a/src/util/util_gdi.cpp
++++ b/src/util/util_gdi.cpp
+@@ -108,6 +108,11 @@ namespace dxvk {
+     Logger::warn("D3DKMTShareObjects: Not available on this platform.");
+     return -1;
+   }
++
++  NTSTATUS WINAPI D3DKMTOpenNtHandleFromName(D3DKMT_OPENNTHANDLEFROMNAME *desc) {
++    Logger::warn("D3DKMTOpenNtHandleFromName: Not available on this platform.");
++    return -1;
++  }
+ #else
+   static NTSTATUS WINAPI NoD3DKMTAcquireKeyedMutex(D3DKMT_ACQUIREKEYEDMUTEX *desc) {
+     return -1;
+@@ -134,5 +139,18 @@ namespace dxvk {
+     }
+     return func(desc);
+   }
++
++  static NTSTATUS WINAPI NoD3DKMTOpenNtHandleFromName(D3DKMT_OPENNTHANDLEFROMNAME *desc) {
++    return -1;
++  }
++
++  NTSTATUS WINAPI D3DKMTOpenNtHandleFromName(D3DKMT_OPENNTHANDLEFROMNAME *desc) {
++    static decltype(D3DKMTOpenNtHandleFromName) *func;
++    if (!func) {
++      InterlockedCompareExchangePointer((void **)&func, (void *)GetProcAddress(GetModuleHandle("gdi32"), "D3DKMTOpenNtHandleFromName"), NULL);
++      InterlockedCompareExchangePointer((void **)&func, (void *)NoD3DKMTOpenNtHandleFromName, NULL);
++    }
++    return func(desc);
++  }
+ #endif
+ }
+diff --git a/src/util/util_gdi.h b/src/util/util_gdi.h
+index b715e34e..bdf5a190 100644
+--- a/src/util/util_gdi.h
++++ b/src/util/util_gdi.h
+@@ -306,6 +306,13 @@ namespace dxvk {
+       void *SecurityQualityOfService;
+   } OBJECT_ATTRIBUTES;
+ 
++  typedef struct _D3DKMT_OPENNTHANDLEFROMNAME
++  {
++      DWORD dwDesiredAccess;
++      OBJECT_ATTRIBUTES *pObjAttrib;
++      HANDLE hNtHandle;
++  } D3DKMT_OPENNTHANDLEFROMNAME;
++
+   #define OBJ_CASE_INSENSITIVE 0x00000040
+ 
+   /* undocumented D3D runtime data descriptors */
+@@ -449,5 +456,6 @@ namespace dxvk {
+   EXTERN_C WINBASEAPI NTSTATUS WINAPI D3DKMTQueryResourceInfo(D3DKMT_QUERYRESOURCEINFO *desc);
+   EXTERN_C WINBASEAPI NTSTATUS WINAPI D3DKMTQueryResourceInfoFromNtHandle(D3DKMT_QUERYRESOURCEINFOFROMNTHANDLE *desc);
+   NTSTATUS WINAPI D3DKMTReleaseKeyedMutex(D3DKMT_RELEASEKEYEDMUTEX *desc);
++  NTSTATUS WINAPI D3DKMTOpenNtHandleFromName(D3DKMT_OPENNTHANDLEFROMNAME *desc);
+   EXTERN_C WINBASEAPI NTSTATUS WINAPI D3DKMTShareObjects(UINT count, const D3DKMT_HANDLE *handles, OBJECT_ATTRIBUTES *attr, UINT access, HANDLE *handle);
+ }

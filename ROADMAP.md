@@ -178,8 +178,8 @@ side of keyed mutexes. `--runner proton11` installs the set on NVIDIA GPUs (`pat
 and DXVK fixes upstream, so the set is not tied to one Proton build.
 
 **Web Render: works (checked 2026-12-07)**, at the default settings. An earlier test created the TOP with Active off,
-which is why it looked like TouchDesigner never started its Chromium helper. Still broken: **Use Shared Texture**
-(black image, Chromium and TouchDesigner sharing a GPU texture through NT handles and keyed mutexes in Wine).
+which is why it looked like TouchDesigner never started its Chromium helper. **Use Shared Texture** works since v1.10.4
+(DXVK could not open a shared texture by name, and lost the D3DKMT resource of textures imported from NT handles).
 
 ## Long-term
 
