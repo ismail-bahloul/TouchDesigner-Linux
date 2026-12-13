@@ -27,6 +27,10 @@ curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/m
 paru -S touchdesigner-linux
 ```
 
+> The package needs 32-bit Wine libraries. On a fresh Arch install, enable the
+> `[multilib]` repository in `/etc/pacman.conf` (uncomment its two lines) and run
+> `sudo pacman -Syu` first, otherwise `paru` cannot resolve the `lib32-*` dependencies.
+
 > 5-10 min, ~3-5 GB disk, auto-cleanup
 
 > NVIDIA users: install the GPU driver first, then reboot. On SteamOS, the

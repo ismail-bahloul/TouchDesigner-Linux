@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.8] - 2026-12-13
+
+### Fixed
+
+- **The AUR package could not install TouchDesigner at all.** Soda Wine's `ntdll.so`
+  links against `libunwind`, which the PKGBUILD never declared: `wineboot` failed, its
+  error was swallowed by `|| true`, and `build()` stopped at the unhelpful
+  `The TouchDesigner installer did not complete.` Both `libunwind` and `lib32-libunwind`
+  are now dependencies (also added to `td-install`'s Arch package list), and `build()`
+  keeps the Wine log and stops with the real reason if the prefix cannot be created.
+  Found with a clean `paru -S touchdesigner-linux` on Arch (#44).
+- **The README now says to enable `[multilib]` before installing from the AUR**, since
+  `paru` cannot resolve the `lib32-*` dependencies without it.
+
 ## [1.10.7] - 2026-12-13
 
 ### Fixed
