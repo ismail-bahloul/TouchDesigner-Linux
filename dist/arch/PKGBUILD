@@ -2,8 +2,8 @@
 # Contributor: Iswad
 
 pkgname=touchdesigner-linux
-pkgver=1.10.6
-pkgrel=3
+pkgver=1.10.7
+pkgrel=1
 pkgdesc="Run TouchDesigner on Linux"
 arch=('x86_64')
 url="https://github.com/ismail-bahloul/TouchDesigner-Linux"

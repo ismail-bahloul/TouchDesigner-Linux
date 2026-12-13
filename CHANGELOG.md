@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.7] - 2026-12-13
+
 ### Fixed
 
 - **The AUR package failed to build with TouchDesigner 2025.33550.** `build()` called
