@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The AUR package failed to build with TouchDesigner 2025.33550.** `build()` called
+  `innoextract` directly on the installer, which cannot read the single-file Inno Setup 7
+  executable shipped since 2025.33500 (stock 1.9: `Unexpected setup loader revision: 2`;
+  crazy-max fork: `cannot change slices in single-file setup`). The PKGBUILD now detects the
+  installer format: older 7z-wrapped installers are still unpacked with 7z + innoextract,
+  and a single-file Inno Setup 7 installer is run silently in Wine, then its files are moved
+  into the package. This mirrors what `td-install` has done since 1.10.2 (#44).
+
 ## [1.10.6] - 2026-12-07
 
 ### Fixed
