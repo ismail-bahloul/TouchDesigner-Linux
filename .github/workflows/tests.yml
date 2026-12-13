@@ -85,6 +85,69 @@ jobs:
       - name: Diagnose
         run: td-install --diagnose 2>&1 | head -40
 
+  # ── Real install on Arch, then the AUR package build ──
+  # Covers what the unit tests cannot: the pacman path end to end (including
+  # enabling [multilib], which is where v1.10.7 and v1.10.8 both failed), then
+  # `makepkg` on the same tree. Weekly only: it downloads ~3 GB.
+  weekly-arch:
+    name: Weekly smoke - real Arch install + AUR build
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Bootstrap the container
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git python sudo xorg-server-xvfb xorg-xauth >/dev/null
+          # makepkg refuses to run as root, so use a normal user for the
+          # install and the package build, like the real AUR flow.
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+      - uses: actions/checkout@v4
+      - name: Give the workspace to the build user
+        run: chown -R builder "$GITHUB_WORKSPACE"
+      - name: Install TouchDesigner (pacman path, headless)
+        # No [multilib] yet: td-install has to enable it and sync by itself.
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          runuser -u builder -- env HOME=/home/builder WORKSPACE="$WORKSPACE" bash -c '
+            set -o pipefail
+            cd "$WORKSPACE"
+            xvfb-run -a ./td-install --install --non-interactive 2>&1 | tee /tmp/td-install.log
+          '
+      - name: Check the install
+        run: |
+          TD_EXE=$(find /home/builder/.local/share/touchdesigner-linux/prefix \
+            -iname 'TouchDesigner.exe' | head -1)
+          if [ -z "$TD_EXE" ]; then
+            tail -40 /tmp/td-install.log
+            echo "::error::TouchDesigner.exe not found after install"
+            exit 1
+          fi
+          echo "TouchDesigner installed: $TD_EXE"
+          grep -q '^\[multilib\]' /etc/pacman.conf && echo "[multilib] was enabled"
+          runuser -u builder -- env HOME=/home/builder \
+            /home/builder/.local/bin/td-install --diagnose 2>&1 | tail -20
+      - name: Build the AUR package
+        env:
+          AUR_DIR: ${{ github.workspace }}/dist/arch
+        run: |
+          runuser -u builder -- env HOME=/home/builder AUR_DIR="$AUR_DIR" bash -c '
+            set -euo pipefail
+            cd "$AUR_DIR"
+            # Reuse the installer td-install already downloaded (checksums
+            # are skipped in the PKGBUILD) instead of pulling 3 GB again.
+            src=$(find "$HOME/.local/share/touchdesigner-linux" \
+              -name "TouchDesigner.*.exe" | head -1)
+            cp "$src" .
+            xvfb-run -a makepkg -f --noconfirm
+            ls -la ./*.pkg.tar.zst
+          '
+
   distro-detect:
     name: Distro detect - ${{ matrix.distro.name }}
     runs-on: ubuntu-latest
@@ -122,7 +185,10 @@ jobs:
               dnf install -y -q python3 git curl >/dev/null
               ;;
             pacman)
-              sed -i '/\[multilib\]/,/Include/s/^#//' /etc/pacman.conf 2>/dev/null || true
+              # This image ships without [multilib]: add it, so the lib32-*
+              # names can be validated too (CHECK_ARCH_SPECIFIC below).
+              grep -q '^\[multilib\]' /etc/pacman.conf || \
+                printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
               pacman -Sy --noconfirm python git curl >/dev/null
               ;;
             zypper)
@@ -136,5 +202,8 @@ jobs:
         run: python3 -c "exec('from td_lib.distro import detect_distro; d = detect_distro(); print(d.distro_name + \" (\" + d.package_manager + \")\")')"
       - name: Validate package lists
         run: PYTHONPATH=. python3 tests/check_packages.py
+        env:
+          # The Arch job enables [multilib] above, so 32-bit names are real.
+          CHECK_ARCH_SPECIFIC: ${{ matrix.distro.manager == 'pacman' && '1' || '0' }}
       - name: Run static tests
         run: python3 tests/test_static.py
