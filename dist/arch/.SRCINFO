@@ -1,7 +1,7 @@
 pkgbase = touchdesigner-linux
 	pkgdesc = Run TouchDesigner on Linux
 	pkgver = 1.10.6
-	pkgrel = 2
+	pkgrel = 3
 	url = https://github.com/ismail-bahloul/TouchDesigner-Linux
 	install = touchdesigner-linux.install
 	arch = x86_64

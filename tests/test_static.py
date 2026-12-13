@@ -2308,6 +2308,105 @@ def test_release_version_consistency():
               bool(tag_url) and tag_url.group(1) == m2.group(1))
 
 
+def test_aur_pkgbuild_installer_formats():
+    print("\n\u2500\u2500 AUR PKGBUILD installer formats (behavioral) \u2500\u2500")
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    pkgbuild = os.path.abspath(os.path.join(repo, "dist", "arch", "PKGBUILD"))
+
+    tmp = tempfile.mkdtemp(prefix="td_aur_pkgbuild_")
+    fakebin = os.path.join(tmp, "bin")
+    os.makedirs(fakebin)
+
+    def fake(name, body):
+        path = os.path.join(fakebin, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/bash\n" + body)
+        os.chmod(path, 0o755)
+
+    # 7z: "new" (single-file Inno Setup 7) lists PE sections only; "old" is a
+    # 7z archive around setup.exe.
+    fake("7z", """echo "7z $*" >> "$CALL_LOG"
+out=""
+for a in "$@"; do case "$a" in -o*) out="${a#-o}";; esac; done
+exe=""
+for a in "$@"; do case "$a" in *.exe) exe="$a";; esac; done
+if [ "$1" = l ]; then
+  echo "Path = $exe"
+  case "$exe" in
+    */new/*) echo "Path = .text"; echo "Path = .rsrc/1033/ICON/1";;
+    *) echo "Path = [0]"; echo "Path = setup.exe";;
+  esac
+  exit 0
+fi
+mkdir -p "$out" && echo x > "$out/setup.exe"
+""")
+    fake("innoextract", """echo "innoextract $*" >> "$CALL_LOG"
+case "$*" in *"/bad/"*) exit 1;; esac
+d=""
+while [ $# -gt 0 ]; do [ "$1" = -d ] && d="$2"; shift; done
+mkdir -p "$d/\\$/app/bin" && echo td > "$d/\\$/app/bin/TouchDesigner.exe"
+""")
+    fake("wine64", """echo "wine64 $* OVERRIDES=$WINEDLLOVERRIDES" >> "$CALL_LOG"
+mkdir -p "$WINEPREFIX/drive_c/Program Files/TouchDesigner/bin"
+echo td > "$WINEPREFIX/drive_c/Program Files/TouchDesigner/bin/TouchDesigner.exe"
+""")
+
+    script = """set -e
+msg2() { :; }
+error() { echo "ERROR: $*" >&2; }
+source "$PKGBUILD"
+srcdir="$WORK"
+export WINEPREFIX="$PREFIX"
+cd "$WORK"
+_install_touchdesigner
+test -f td/bin/TouchDesigner.exe
+"""
+
+    def run_case(kind):
+        work = os.path.join(tmp, kind)
+        prefix = os.path.join(tmp, kind + "-prefix")
+        os.makedirs(work)
+        os.makedirs(prefix)
+        # PKGBUILD pins _td_ver; name the fake installer accordingly.
+        open(os.path.join(work, "TouchDesigner.2025.33550.exe"), "w").close()
+        log = os.path.join(tmp, kind + ".log")
+        env = dict(os.environ, PKGBUILD=pkgbuild, WORK=work, PREFIX=prefix,
+                   CALL_LOG=log, PATH=fakebin + os.pathsep + os.environ["PATH"])
+        result = subprocess.run(
+            ["bash", "-c", script], env=env, capture_output=True, text=True
+        )
+        calls = open(log).read() if os.path.isfile(log) else ""
+        return result, calls, work, prefix
+
+    result, calls, work, _ = run_case("old")
+    check("AUR: an older 7z-wrapped installer is unpacked", result.returncode == 0
+          and "innoextract" in calls and "wine64 " not in calls)
+    check("AUR: the old format is extracted with 7z first", "7z x" in calls)
+    check("AUR: the old format lands in td/bin", os.path.isfile(
+        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
+
+    result, calls, work, prefix = run_case("new")
+    check("AUR: a single-file Inno Setup 7 installer is run in Wine",
+          result.returncode == 0 and "wine64 " in calls and "innoextract" not in calls)
+    check("AUR: silent flags for the Inno Setup 7 installer",
+          "/VERYSILENT" in calls and "/SUPPRESSMSGBOXES" in calls)
+    check("AUR: no shortcuts in the real desktop menu",
+          "winemenubuilder.exe=d" in calls)
+    check("AUR: the single-file installer lands in td/bin", os.path.isfile(
+        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
+    check("AUR: no second TouchDesigner copy left in the prefix",
+          not os.path.exists(os.path.join(
+              prefix, "drive_c", "Program Files", "TouchDesigner")))
+
+    result, calls, work, _ = run_case("bad")
+    check("AUR: an innoextract failure falls back to the installer in Wine",
+          result.returncode == 0 and "innoextract" in calls and "wine64 " in calls)
+    check("AUR: the fallback still lands in td/bin", os.path.isfile(
+        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
+
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 # =============================================================================
 #  Pinned checksums + atomic download
 # =============================================================================
@@ -3165,6 +3264,7 @@ def main():
     test_self_update()
     test_td_installer_formats()
     test_release_version_consistency()
+    test_aur_pkgbuild_installer_formats()
     test_proton11_runner()
     test_windows_tool_paths()
     test_pip_picks_newest_td()
