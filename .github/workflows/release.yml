@@ -1,0 +1,43 @@
+name: Release
+
+# Pushing a v* tag is the only release action: this publishes the GitHub
+# release with the matching CHANGELOG.md section, and that release event
+# triggers aur.yml. Run it manually to refresh the notes of an existing
+# release (that does not re-trigger the AUR push).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to re-publish (e.g. v1.10.8)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish the release
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Check the tag against the code and the changelog
+        run: python3 .github/scripts/release_notes.py --check-tag "$TAG"
+
+      - name: Create or update the release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/release_notes.py "$TAG" > /tmp/notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, updating its notes."
+            gh release edit "$TAG" --title "$TAG" --notes-file /tmp/notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file /tmp/notes.md
+          fi

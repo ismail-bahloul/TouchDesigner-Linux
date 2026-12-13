@@ -129,6 +129,7 @@ See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large)
 - [Python packages via pip](docs/advanced-tools.md) - `td-install --pip install <package>`
 - [Advanced tools](docs/advanced-tools.md) - toeexpand / toecollapse
 - [CI notes](docs/ci.md) - maintainer notes on the GitHub Actions setup, headless Wine gotchas
+- [Releasing](docs/release.md) - how a tag becomes a GitHub release and an AUR package
 
 ### Useful paths
 

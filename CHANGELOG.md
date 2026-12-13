@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Arch: `td-install` now enables `[multilib]` itself**, then syncs the package
+  databases (`pacman -Syu`) so the `lib32-*` dependencies actually resolve on a fresh
+  install. It also handles images where the section is missing entirely by appending it,
+  and keeps a one-time backup at `/etc/pacman.conf.td-backup`. It still never installs
+  32-bit packages on its own, that stays pacman's job.
+- **Releases are published from the changelog.** Pushing a `v*` tag creates the GitHub
+  release from the matching `CHANGELOG.md` section, checks the tag against
+  `td_lib/__init__.py` and `pkgver`, and the release event updates the AUR: one tag push
+  instead of three manual steps. See `docs/release.md`.
+- **New weekly CI job on Arch** that runs the real pacman install (enabling multilib
+  from scratch) and then builds the AUR package with `makepkg`. The AUR dependency list
+  is also checked against `td-install`'s Arch package list by the test suite - that
+  drift is what made `libunwind` a two-release bug.
+
 ## [1.10.8] - 2026-12-13
 
 ### Fixed
