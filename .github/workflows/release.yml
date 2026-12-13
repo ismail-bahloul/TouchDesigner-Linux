@@ -20,6 +20,8 @@ jobs:
   release:
     name: Publish the release
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -31,6 +33,7 @@ jobs:
         run: python3 .github/scripts/release_notes.py --check-tag "$TAG"
 
       - name: Create or update the release from CHANGELOG.md
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -41,3 +44,12 @@ jobs:
           else
             gh release create "$TAG" --title "$TAG" --notes-file /tmp/notes.md
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  aur:
+    name: Publish to the AUR
+    needs: release
+    uses: ./.github/workflows/aur.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets: inherit

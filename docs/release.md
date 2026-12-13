@@ -51,12 +51,14 @@ Run from `main`, with a green CI run:
 - `Release` checks that `vX.Y.Z` matches `td_lib/__init__.py`, `pkgver` and the
   `## [X.Y.Z]` changelog section, then creates the release with that section as
   its notes.
-- The `release: published` event runs `aur`, which checks that the tag matches
+- The same run then calls the `aur` workflow, which checks that the tag matches
   the PKGBUILD, runs the static tests again, and pushes `dist/arch` to the AUR.
+  It is an explicit call, because a release created with `GITHUB_TOKEN` does not
+  emit an event that starts another workflow.
 
-Both are idempotent: re-running `Release` keeps the existing release and
-updates its notes, and re-running `aur` pushes nothing when the AUR already
-matches.
+Both are idempotent: re-running `Release` keeps the existing release, updates its
+notes, and the AUR push reports "already at X.Y.Z-1; nothing to push" when there
+is nothing new.
 
 ## Picking the version
 
