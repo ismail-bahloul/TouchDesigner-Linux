@@ -403,7 +403,20 @@ def _install_pacman() -> None:
             raise SystemExit(1)
 
     info("Enabling multilib repository if needed...")
-    _enable_pacman_multilib()
+    if _enable_pacman_multilib():
+        # Switching a repository on leaves the databases stale: pacman cannot
+        # find the lib32-* packages until they are synced. -Syu (not -Sy)
+        # avoids a partial upgrade.
+        info("Package databases changed, syncing (pacman -Syu)...")
+        try:
+            subprocess.run(
+                ["sudo", "pacman", "-Syu", "--noconfirm", "--quiet"],
+                check=True,
+            )
+        except subprocess.CalledProcessError:
+            error("Failed to sync package databases after enabling multilib.")
+            info("Run it manually, then re-run the installer: sudo pacman -Syu")
+            raise SystemExit(1)
 
     info("Installing required packages...")
     try:
@@ -418,35 +431,81 @@ def _install_pacman() -> None:
         raise SystemExit(1)
 
 
-def _enable_pacman_multilib() -> None:
-    """Uncomment [multilib] section in pacman.conf."""
-    conf_path = "/etc/pacman.conf"
+PACMAN_CONF = "/etc/pacman.conf"
+
+
+def _pacman_conf_with_multilib(content: str) -> str | None:
+    """Return *content* with [multilib] enabled, or None if it already is.
+
+    Pure text work, so it can be tested without touching /etc. Handles the
+    three states found in the wild: the stock commented block, a half-enabled
+    block (header active, Include commented), and images where [multilib] is
+    not present at all.
+    """
+    lines = content.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped not in ("[multilib]", "#[multilib]"):
+            continue
+
+        changed = False
+        if stripped == "#[multilib]":
+            lines[i] = line.replace("#[multilib]", "[multilib]", 1)
+            changed = True
+
+        # The Include line belongs to this block: uncomment the first one, and
+        # only before the next section, so [core]/[extra] are left alone.
+        for j in range(i + 1, len(lines)):
+            entry = lines[j].strip()
+            if entry.startswith("["):
+                break
+            if entry.startswith("#Include"):
+                lines[j] = lines[j].replace("#Include", "Include", 1)
+                changed = True
+                break
+
+        return "".join(lines) if changed else None
+
+    # No trace of [multilib] (minimal images, some derivatives): append the
+    # section instead of failing later on an unresolvable lib32-* package.
+    return content.rstrip("\n") + "\n\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"
+
+
+def _enable_pacman_multilib(conf_path: str = PACMAN_CONF) -> bool:
+    """Enable [multilib] in pacman.conf. Returns True if the file changed."""
     if not os.path.isfile(conf_path):
-        return
+        return False
 
-    with open(conf_path) as f:
-        content = f.read()
-
-    if "#[multilib]" not in content:
-        return
-
-    # Uncomment the [multilib] section header and its Include line
-    content = content.replace("#[multilib]", "[multilib]", 1)
-    content = content.replace(
-        "#Include = /etc/pacman.d/mirrorlist",
-        "Include = /etc/pacman.d/mirrorlist",
-        1,
-    )
-
-    # Write back using sudo
     try:
+        with open(conf_path) as f:
+            content = f.read()
+    except OSError as exc:
+        warning(f"Could not read {conf_path}: {exc}")
+        return False
+
+    updated = _pacman_conf_with_multilib(content)
+    if updated is None:
+        return False
+
+    info(f"Enabling the [multilib] repository in {conf_path}...")
+    try:
+        # Keep the original around, once, in case the user wants it back.
+        subprocess.run(
+            ["sudo", "cp", "-n", conf_path, f"{conf_path}.td-backup"],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         subprocess.run(
             ["sudo", "tee", conf_path],
-            input=content.encode(),
+            input=updated.encode(),
             check=True,
+            stdout=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError:
-        warning("Could not enable multilib (may already be enabled)")
+        warning(f"Could not update {conf_path}: enable [multilib] manually.")
+        return False
+    return True
 
 
 def _check_arch_runtime() -> None:
