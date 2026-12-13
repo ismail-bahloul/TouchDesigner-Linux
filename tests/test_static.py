@@ -1071,6 +1071,60 @@ def test_desktop_assets():
     check("td-install exists", os.path.isfile(td_install))
 
 
+def test_desktop_icons_optional_tool():
+    print("\n\u2500\u2500 Desktop icons without gtk-update-icon-cache \u2500\u2500")
+    import td_lib.desktop as desktop
+
+    tmp = tempfile.mkdtemp(prefix="td_icons_")
+    old_base = desktop.TD_BASE_DIR
+    old_mime_dir = desktop.MIME_ICON_DIR
+    old_path = os.environ.get("PATH", "")
+    old_home = os.environ.get("HOME")
+
+    desktop.TD_BASE_DIR = os.path.join(tmp, "base")
+    desktop.MIME_ICON_DIR = os.path.join(tmp, "icons", "mimetypes")
+
+    empty_bin = os.path.join(tmp, "empty-bin")
+    os.makedirs(empty_bin)
+    os.environ["PATH"] = empty_bin
+    os.environ["HOME"] = tmp
+
+    try:
+        # Minimal systems and containers do not ship gtk-update-icon-cache;
+        # a missing cache must not abort an otherwise good install.
+        desktop.install_icons()
+        check("install_icons() survives a missing icon cache tool", True)
+        check(
+            "the app icon is installed anyway",
+            os.path.isfile(os.path.join(tmp, "base", "TouchDesigner.svg")),
+        )
+
+        marker = os.path.join(tmp, "cache.refreshed")
+        fake_bin = os.path.join(tmp, "bin")
+        os.makedirs(fake_bin)
+        fake = os.path.join(fake_bin, "gtk-update-icon-cache")
+        with open(fake, "w") as f:
+            # Shell redirection only: PATH here has no coreutils in it.
+            f.write(f"#!/bin/sh\n: > '{marker}'\n")
+        os.chmod(fake, 0o755)
+        os.environ["PATH"] = fake_bin
+
+        desktop.install_icons()
+        check(
+            "the icon cache is refreshed when the tool exists",
+            os.path.isfile(marker),
+        )
+    finally:
+        desktop.TD_BASE_DIR = old_base
+        desktop.MIME_ICON_DIR = old_mime_dir
+        os.environ["PATH"] = old_path
+        if old_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = old_home
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # =============================================================================
 #  Headless auto-detect
 # =============================================================================
@@ -3402,6 +3456,7 @@ def main():
     test_versioned_shortcut_names()
     test_discover_installed_versions()
     test_desktop_assets()
+    test_desktop_icons_optional_tool()
     test_headless_auto_detect()
     test_launcher_script()
     test_launcher_container_shim()

@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Installs no longer abort when `gtk-update-icon-cache` is missing.** The icon
+  cache refresh is now optional, like every other desktop tool: minimal systems
+  and containers do not ship it, and a missing cache must not fail an otherwise
+  good install. Found by the new weekly Arch CI job.
+
 ### Changed
 
 - **Arch: `td-install` now enables `[multilib]` itself**, then syncs the package
