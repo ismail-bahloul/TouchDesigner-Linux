@@ -70,17 +70,23 @@ def install_icons() -> str:
     ensure_dir(app_icon_dir)
     shutil.copy2(dest_svg, os.path.join(app_icon_dir, "TouchDesigner.svg"))
 
-    # Refresh icon cache (silent, ignore if index.theme missing)
-    subprocess.run(
-        [
-            "gtk-update-icon-cache",
-            "-q",
-            "-f",
-            os.path.dirname(os.path.dirname(app_icon_dir)),
-        ],
-        capture_output=True,
-        timeout=10,
-    )
+    # Refresh icon cache (silent, ignore if index.theme missing). The tool is
+    # optional: minimal systems and containers do not ship it, and a missing
+    # icon cache must not abort the install (found in the Arch CI job).
+    if shutil.which("gtk-update-icon-cache"):
+        try:
+            subprocess.run(
+                [
+                    "gtk-update-icon-cache",
+                    "-q",
+                    "-f",
+                    os.path.dirname(os.path.dirname(app_icon_dir)),
+                ],
+                capture_output=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     # MIME type icons (.toe, .tox)
     ensure_dir(MIME_ICON_DIR)
