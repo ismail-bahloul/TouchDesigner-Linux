@@ -1869,6 +1869,12 @@ def test_distro_package_lists():
         "PACMAN_PACKAGES has no duplicates",
         len(PACMAN_PACKAGES) == len(set(PACMAN_PACKAGES)),
     )
+    # Soda Wine's ntdll.so needs libunwind (wine64 fails with
+    # "could not load ntdll.so: libunwind.so.8" without it).
+    check("PACMAN_PACKAGES has 64-bit libunwind", "libunwind" in PACMAN_PACKAGES)
+    check(
+        "PACMAN_PACKAGES has 32-bit libunwind", "lib32-libunwind" in PACMAN_PACKAGES
+    )
 
 
 # =============================================================================
@@ -2312,6 +2318,11 @@ def test_aur_pkgbuild_installer_formats():
     print("\n\u2500\u2500 AUR PKGBUILD installer formats (behavioral) \u2500\u2500")
     repo = os.path.join(os.path.dirname(__file__), "..")
     pkgbuild = os.path.abspath(os.path.join(repo, "dist", "arch", "PKGBUILD"))
+    pkgbuild_text = open(pkgbuild).read()
+    # Wine's ntdll.so does not start without libunwind; the AUR package must
+    # pull in the 64-bit and 32-bit versions (found by a real build, #44).
+    check("AUR declares libunwind", "'libunwind'" in pkgbuild_text)
+    check("AUR declares lib32-libunwind", "'lib32-libunwind'" in pkgbuild_text)
 
     tmp = tempfile.mkdtemp(prefix="td_aur_pkgbuild_")
     fakebin = os.path.join(tmp, "bin")
