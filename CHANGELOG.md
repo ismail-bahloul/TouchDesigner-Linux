@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.9] - 2026-12-13
+
 ### Fixed
 
 - **Installs no longer abort when `gtk-update-icon-cache` is missing.** The icon
