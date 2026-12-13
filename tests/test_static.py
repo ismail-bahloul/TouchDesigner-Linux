@@ -1854,6 +1854,8 @@ def test_uninstall_text_selection():
 
 def test_distro_package_lists():
     print("\n\u2500\u2500 Distro package lists \u2500\u2500")
+    import re
+
     from td_lib.distro import (
         APT_PACKAGES,
         DNF_PACKAGES,
@@ -1875,6 +1877,107 @@ def test_distro_package_lists():
     check(
         "PACMAN_PACKAGES has 32-bit libunwind", "lib32-libunwind" in PACMAN_PACKAGES
     )
+
+    # The AUR package and td-install keep two lists of Arch packages. A
+    # dependency landing in only one of them is how libunwind went missing
+    # from the AUR (#44), so keep them in sync here.
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    pkgbuild = open(os.path.join(repo, "dist", "arch", "PKGBUILD")).read()
+    m = re.search(r"^depends=\((.*?)^\)", pkgbuild, re.S | re.M)
+    check("AUR depends parsed", bool(m))
+    aur_deps = set(re.findall(r"'([^']+)'", m.group(1))) if m else set()
+
+    # python is the interpreter running td-install; git only serves --update.
+    allowed_aur_only = {"python", "git"}
+    check(
+        "AUR depends are installed on Arch by td-install",
+        aur_deps - set(PACMAN_PACKAGES) <= allowed_aur_only,
+    )
+    check(
+        "AUR declares every 32-bit lib td-install installs",
+        {p for p in PACMAN_PACKAGES if p.startswith("lib32-")} <= aur_deps,
+    )
+
+
+def test_pacman_multilib_config():
+    print("\n\u2500\u2500 pacman [multilib] handling \u2500\u2500")
+    import td_lib.distro as distro_mod
+    from td_lib.distro import _enable_pacman_multilib, _pacman_conf_with_multilib
+
+    stock = (
+        "[options]\n"
+        "HoldPkg = pacman glibc\n"
+        "\n"
+        "[core]\n"
+        "Include = /etc/pacman.d/mirrorlist\n"
+        "\n"
+        "[extra]\n"
+        "Include = /etc/pacman.d/mirrorlist\n"
+        "\n"
+        "#[multilib]\n"
+        "#Include = /etc/pacman.d/mirrorlist\n"
+    )
+
+    enabled = _pacman_conf_with_multilib(stock)
+    expected = stock.replace(
+        "#[multilib]\n#Include = /etc/pacman.d/mirrorlist",
+        "[multilib]\nInclude = /etc/pacman.d/mirrorlist",
+    )
+    check("stock pacman.conf: [multilib] block is enabled",
+          enabled is not None and "[multilib]" in enabled)
+    check("stock pacman.conf: only the [multilib] block changes",
+          enabled == expected)
+
+    already = stock.replace("#[multilib]", "[multilib]").replace("#Include", "Include")
+    check("an enabled pacman.conf is left alone",
+          _pacman_conf_with_multilib(already) is None)
+
+    half = stock.replace("#[multilib]", "[multilib]")
+    fixed = _pacman_conf_with_multilib(half)
+    check("half-enabled pacman.conf: the Include line is fixed",
+          fixed is not None and "Include = /etc/pacman.d/mirrorlist" in fixed)
+
+    bare = "[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+    appended = _pacman_conf_with_multilib(bare)
+    check("pacman.conf without any [multilib]: the section is appended",
+          appended is not None
+          and appended.startswith(bare)
+          and appended.endswith(
+              "\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"))
+    check("a config with no [multilib] stays untouched only once",
+          _pacman_conf_with_multilib(appended) is None)
+
+    # Write path: sudo tee is simulated, so nothing outside the temp dir is
+    # touched.
+    tmp = tempfile.mkdtemp(prefix="td_pacman_")
+    conf = os.path.join(tmp, "pacman.conf")
+    with open(conf, "w") as f:
+        f.write(stock)
+
+    calls = []
+    real_run = distro_mod.subprocess.run
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:2] == ["sudo", "tee"]:
+            with open(conf, "wb") as f:
+                f.write(kwargs["input"])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    try:
+        distro_mod.subprocess.run = fake_run
+        changed = _enable_pacman_multilib(conf)
+    finally:
+        distro_mod.subprocess.run = real_run
+
+    with open(conf) as f:
+        written = f.read()
+    check("multilib is written to disk", changed and "[multilib]" in written)
+    check("pacman.conf is backed up before editing",
+          ["sudo", "cp", "-n", conf, conf + ".td-backup"] in calls)
+    check("an already enabled config is not rewritten",
+          _enable_pacman_multilib(conf) is False)
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 # =============================================================================
@@ -2312,6 +2415,51 @@ def test_release_version_consistency():
         tag_url = re.search(r"archive/refs/tags/v([\w.]+)\.tar\.gz", srcinfo)
         check(".SRCINFO tag URL matches pkgver",
               bool(tag_url) and tag_url.group(1) == m2.group(1))
+
+
+def test_release_notes_script():
+    print("\n\u2500\u2500 Release notes script \u2500\u2500")
+    import importlib.util
+
+    from td_lib import __version__
+
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    script = os.path.abspath(
+        os.path.join(repo, ".github", "scripts", "release_notes.py")
+    )
+    spec = importlib.util.spec_from_file_location("release_notes", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    check("tag version is stripped", mod.tag_version("v1.2.3") == "1.2.3")
+    check("a tag without v is accepted", mod.tag_version("1.2.3") == "1.2.3")
+    check(
+        f"CHANGELOG has a section for {__version__}",
+        bool(mod.changelog_section(__version__)),
+    )
+    check(
+        "a missing changelog section returns None",
+        mod.changelog_section("99.99.99") is None,
+    )
+
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, script, *args], capture_output=True, text=True
+        )
+
+    check(
+        "--check-tag accepts the current version",
+        run("--check-tag", f"v{__version__}").returncode == 0,
+    )
+    check(
+        "--check-tag rejects a mismatched tag",
+        run("--check-tag", "v99.99.99").returncode == 1,
+    )
+    notes = run(f"v{__version__}")
+    check(
+        "the notes are printed for a valid tag",
+        notes.returncode == 0 and "###" in notes.stdout,
+    )
 
 
 def test_aur_pkgbuild_installer_formats():
@@ -3267,6 +3415,7 @@ def main():
     test_diagnose_output()
     test_uninstall_text_selection()
     test_distro_package_lists()
+    test_pacman_multilib_config()
     test_version_picker_installed_marking()
     test_progress_bar_format()
     test_aur_launcher_parity()
@@ -3275,6 +3424,7 @@ def main():
     test_self_update()
     test_td_installer_formats()
     test_release_version_consistency()
+    test_release_notes_script()
     test_aur_pkgbuild_installer_formats()
     test_proton11_runner()
     test_windows_tool_paths()

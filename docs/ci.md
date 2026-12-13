@@ -1,12 +1,15 @@
 # CI notes
 
-Notes for maintainers on the GitHub Actions setup (`.github/workflows/tests.yml`), especially the parts that aren't obvious from the workflow file alone.
+Notes for maintainers on the GitHub Actions setup (`.github/workflows/`), especially the parts that aren't obvious from the workflow file alone.
 
 ## Jobs
 
 - **`Tests` (push/PR)** - static tests only (`tests/test_static.py`). No Wine, no sudo, fast, always green if the code is sane.
-- **`distro-detect`** - runs `td_lib.distro.detect_distro()` + static tests inside 5 distro containers (Ubuntu 22/24, Fedora, Arch, openSUSE). Catches package-name/manager drift.
-- **`weekly-smoke`** - the only job that runs the *real* installer (downloads Soda Wine, winetricks, DXVK, TouchDesigner) on a bare `ubuntu-latest` runner. Runs on the Monday cron and on manual `workflow_dispatch`. This is the flaky one - see below.
+- **`distro-detect`** - runs `td_lib.distro.detect_distro()` + static tests inside 5 distro containers (Ubuntu 22/24, Fedora, Arch, openSUSE). Catches package-name/manager drift. On Arch `[multilib]` is enabled, so `CHECK_ARCH_SPECIFIC=1` makes `tests/check_packages.py` validate the `lib32-*` names too.
+- **`weekly-smoke`** - runs the *real* installer (downloads Soda Wine, winetricks, DXVK, TouchDesigner) on a bare `ubuntu-latest` runner. Runs on the Monday cron and on manual `workflow_dispatch`. This is the flaky one - see below.
+- **`weekly-arch`** - same real install, but on `archlinux:latest`: exercises the pacman path, including `td-install` enabling `[multilib]` itself, then builds the AUR package with `makepkg`. This is the only job that would have caught the two AUR failures of December 2026 (innoextract on the Inno Setup 7 installer, then the missing `libunwind`). It reuses the installer `td-install` already downloaded, and runs everything as a normal user because `makepkg` refuses to run as root.
+- **`Release`** - on a `v*` tag push: checks the tag against `td_lib/__init__.py`, the PKGBUILD and the CHANGELOG, then publishes the GitHub release from the CHANGELOG section. The release event triggers `aur.yml`. See [release.md](release.md).
+- **`bump-td`** - weekly: detects a new TouchDesigner release, bumps `_td_ver` (and `pkgrel`), pushes to the repo and to the AUR.
 
 ## Headless Wine gotchas (found 2026-08-17)
 
