@@ -6,18 +6,23 @@ in the package manager's repositories.
 Called by CI after installing dependencies on each distro container.
 Architecture-specific packages (:i386, .i686, lib32-*, -32bit) are
 filtered out since their repos (multilib/i386) are not enabled in CI
-containers.
+containers. Set CHECK_ARCH_SPECIFIC=1 where they are, to check those
+names too (a typo in a lib32-* name is otherwise never caught).
 
 Metadata is refreshed before checking so that lookups are reliable.
 Base packages that fail the repo lookup cause a hard failure.
 """
 
+import os
 import re
 import subprocess
 import sys
 
 # Valid package name pattern: alphanumeric, plus [.:+-_]
 _PKG_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.\+:\-_]*$")
+
+# Check 32-bit package names too (needs the multilib/i386 repo enabled).
+INCLUDE_ARCH_SPECIFIC = os.environ.get("CHECK_ARCH_SPECIFIC") == "1"
 
 
 def _refresh_metadata(pkg_manager: str) -> bool:
@@ -44,12 +49,17 @@ def check_packages(pkg_manager: str, packages: list[str]) -> int:
     """
     base = [p for p in packages if not _is_arch_specific(p)]
     arch = [p for p in packages if _is_arch_specific(p)]
+    if INCLUDE_ARCH_SPECIFIC:
+        base, arch = list(packages), []
     print(f"  Refreshing metadata... ", end="")
     ok = _refresh_metadata(pkg_manager)
     print(f"{'OK' if ok else 'FAILED'}")
-    print(
-        f"  Checking {len(base)} base packages (+ {len(arch)} arch-specific skipped)..."
-    )
+    if arch:
+        print(
+            f"  Checking {len(base)} base packages (+ {len(arch)} arch-specific skipped)..."
+        )
+    else:
+        print(f"  Checking {len(base)} packages...")
     failures = []
 
     for pkg in base:
@@ -86,9 +96,9 @@ def check_packages(pkg_manager: str, packages: list[str]) -> int:
             failures.append(pkg)
 
     if failures:
-        print(f"  \u2717 Missing base packages: {failures}")
+        print(f"  \u2717 Missing packages: {failures}")
     else:
-        print(f"  \u2713 all {len(base)} base packages exist in repo")
+        print(f"  \u2713 all {len(base)} packages exist in repo")
 
     return len(failures)
 
