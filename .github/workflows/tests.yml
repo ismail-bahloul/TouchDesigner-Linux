@@ -139,11 +139,9 @@ jobs:
           runuser -u builder -- env HOME=/home/builder AUR_DIR="$AUR_DIR" bash -c '
             set -euo pipefail
             cd "$AUR_DIR"
-            # Reuse the installer td-install already downloaded (checksums
-            # are skipped in the PKGBUILD) instead of pulling 3 GB again.
-            src=$(find "$HOME/.local/share/touchdesigner-linux" \
-              -name "TouchDesigner.*.exe" | head -1)
-            cp "$src" .
+            # td-install deletes the installer it downloaded (~2 GB freed),
+            # so there is nothing to reuse: makepkg fetches it again, which
+            # also covers the source-download path a paru/yay user hits.
             xvfb-run -a makepkg -f --noconfirm
             ls -la ./*.pkg.tar.zst
           '
