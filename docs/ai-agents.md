@@ -50,7 +50,7 @@ Then start `claude` in the same folder and try: *"Create a noise TOP, blur it, e
 
 ## Tested
 
-TDMCP 1.1.64, TouchDesigner 2025.33230, `proton11`, RTX 3070, KDE Plasma (Wayland).
+TDMCP 1.1.64, TouchDesigner 2025.33230, `proton11`, RTX 3070, KWin on Wayland.
 
 I followed this page from start to finish: `.tox` dragged from Dolphin, skills installed, sign-in
 through Firefox, then Claude Code built the example above and saw the result. All 26 tools work too.
