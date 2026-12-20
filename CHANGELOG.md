@@ -11,6 +11,11 @@ All notable changes to this project are documented here.
   `touchdesigner project.toe`. `td-install` and its options still work. On an existing install,
   run `td-install --update` once to get it.
 
+### Fixed
+
+- **`td-install --uninstall` could start an install.** It happened with `-n` or without a display
+  (SSH), when nothing was removed.
+
 ## [1.10.11] - 2026-12-20
 
 ### Added

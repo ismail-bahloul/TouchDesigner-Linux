@@ -169,10 +169,12 @@ def main():
             case "uninstall":
                 did_uninstall = run_uninstall(args)
                 args.action = None
-                if not did_uninstall:
-                    continue  # Back pressed, skip pause
+                # Checked first: without a menu to go back to, the loop would
+                # fall back to its default action and start an install
                 if args.non_interactive:
                     break
+                if not did_uninstall:
+                    continue  # Back pressed, skip pause
             case _:
                 break
 
