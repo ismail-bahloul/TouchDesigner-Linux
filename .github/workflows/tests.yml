@@ -170,9 +170,8 @@ jobs:
             manager: zypper
     container:
       image: ${{ matrix.distro.image }}
-    env:
-      ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
     steps:
+      # Before the checkout: it needs git in the container.
       - name: Install dependencies
         run: |
           case "${{ matrix.distro.manager }}" in
@@ -193,9 +192,9 @@ jobs:
               zypper install -y python3 git curl >/dev/null
               ;;
           esac
-      - name: Checkout repo
-        run: |
-          cd /tmp && git clone --depth 1 https://github.com/ismail-bahloul/TouchDesigner-Linux.git td-repo && cp -a td-repo/. /__w/TouchDesigner-Linux/TouchDesigner-Linux
+      # The ref that triggered the run. Cloning the repository here instead
+      # tested main on every pull request, never the proposed code.
+      - uses: actions/checkout@v4
       - name: Verify distro detection
         run: python3 -c "exec('from td_lib.distro import detect_distro; d = detect_distro(); print(d.distro_name + \" (\" + d.package_manager + \")\")')"
       - name: Validate package lists
