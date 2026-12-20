@@ -48,5 +48,7 @@ Then try: *"Create a noise TOP, blur it, end with a null and show me the result.
 ## Tested
 
 TDMCP 1.1.64, TouchDesigner 2025.33230, `proton11`, RTX 3070: the consent panel, all 26 tools, and
-a Claude Code session building a network. The browser sign-in was tested with a small script, not
-with Claude Code itself.
+a Claude Code session building a network.
+
+Not tested yet: dragging the `.tox` in (I loaded it with `loadTox`), and the browser sign-in from
+Claude Code (I used a small script).
