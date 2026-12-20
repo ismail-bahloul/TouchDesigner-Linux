@@ -28,10 +28,13 @@ It works on Linux too, with two settings to change.
    claude mcp add --transport http --scope local touchdesigner http://127.0.0.1:13316/mcp
    ```
 
-6. Start `claude` and sign in to the server from `/mcp`. Click **Allow full control** in
-   TouchDesigner when it asks.
+6. Sign in. Your browser opens, then click **Allow full control** in TouchDesigner:
 
-Then try: *"Create a noise TOP, blur it, end with a null and show me the result."*
+   ```bash
+   claude mcp login touchdesigner
+   ```
+
+Then start `claude` in the same folder and try: *"Create a noise TOP, blur it, end with a null and show me the result."*
 
 ## Why these settings
 
@@ -47,8 +50,7 @@ Then try: *"Create a noise TOP, blur it, end with a null and show me the result.
 
 ## Tested
 
-TDMCP 1.1.64, TouchDesigner 2025.33230, `proton11`, RTX 3070: the consent panel, all 26 tools, and
-a Claude Code session building a network.
+TDMCP 1.1.64, TouchDesigner 2025.33230, `proton11`, RTX 3070, KDE Plasma (Wayland).
 
-Not tested yet: dragging the `.tox` in (I loaded it with `loadTox`), and the browser sign-in from
-Claude Code (I used a small script).
+I followed this page from start to finish: `.tox` dragged from Dolphin, skills installed, sign-in
+through Firefox, then Claude Code built the example above and saw the result. All 26 tools work too.
