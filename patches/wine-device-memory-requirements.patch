@@ -1,0 +1,17 @@
+diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
+index 7f00406c..1ec317cf 100644
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -1182,6 +1182,12 @@ static VkResult win32u_vkCreateDevice( VkPhysicalDevice client_physical_device,
+     ALL_VK_DEVICE_FUNCS
+ #undef USE_VK_FUNC
+ 
++    /* Both names go through the same wrapper, and a driver only has the KHR one below Vulkan 1.3. */
++    if (!device->p_vkGetDeviceBufferMemoryRequirements)
++        device->p_vkGetDeviceBufferMemoryRequirements = device->p_vkGetDeviceBufferMemoryRequirementsKHR;
++    if (!device->p_vkGetDeviceImageMemoryRequirements)
++        device->p_vkGetDeviceImageMemoryRequirements = device->p_vkGetDeviceImageMemoryRequirementsKHR;
++
+     for (i = 0; i < create_info->queueCreateInfoCount; i++) init_device_queues( device, create_info->pQueueCreateInfos + i, client_device );
+     instance->p_vkGetPhysicalDeviceQueueFamilyProperties( physical_device->host.physical_device, &props_count, device->queue_props );
+ 

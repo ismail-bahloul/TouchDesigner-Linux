@@ -118,20 +118,22 @@ _QCAP_FILES = (
     ),
 )
 
-# NVIDIA Flex and Flow share D3D11 buffers and textures with Vulkan through keyed mutexes.
-# Three layers needed fixes, all built from the exact sources of DAW-GE-Proton11-6c:
+# TouchDesigner shares D3D11 buffers and textures with Vulkan (Web Render, Engine COMP, NVIDIA
+# Flex and Flow). Three layers needed fixes, all built from the exact sources of
+# DAW-GE-Proton11-6c, and they go on every GPU, not only NVIDIA:
 # - DXVK (d3d11, dxgi): shared and keyed mutex *buffers* (only textures were supported)
 # - dxvk-nvapi (nvapi64): answers the private query 0x09F22ADF that Flex makes at init
-# - Wine (win32u.so, winevulkan.so): Vulkan submits with a keyed mutex failed or hung
+# - Wine (win32u.so, winevulkan.so): Vulkan submits with a keyed mutex failed or hung, and
+#   TouchEngine.exe crashed on AMD (function only found under its KHR name)
 # The five files go in together. Source, recipe and licences: patches/README.md.
 KEYEDMUTEX_PATCHED_URL = os.environ.get(
     "KEYEDMUTEX_PATCHED_URL",
     "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
-    f"runner-assets/keyedmutex-{PROTON11_NAME}-2.tar.gz",
+    f"runner-assets/keyedmutex-{PROTON11_NAME}-3.tar.gz",
 )
 KEYEDMUTEX_PATCHED_SHA256 = os.environ.get(
     "KEYEDMUTEX_PATCHED_SHA256",
-    "0f1e0219827a794a8c44b6813baef6f6ec07edbca21c7d70f17daf248d7ce236",
+    "42ed3eb1d638f2ca6470c98eb8b61eac0491c53f6265599da723d9a80d46ca7c",
 )
 _KEYEDMUTEX_FILES = (
     (
@@ -152,7 +154,7 @@ _KEYEDMUTEX_FILES = (
     (
         "win32u.so",
         os.path.join("files", "lib", "wine", "x86_64-unix", "win32u.so"),
-        "872ee1a70748ba18b5f836ea430f5dbc48630e38afc63fb947d71c39dd19835d",
+        "00fc5785ba77fed1e9750a8d7ccecc6d8bef63c30090ceaa1bde2e01f74764c6",
     ),
     (
         "winevulkan.so",
@@ -518,6 +520,7 @@ def download_proton11_runner() -> None:
     write_relay_scripts()
     set_runner_kind(RUNNER_PROTON11)
     install_patched_qcap()
+    install_patched_keyedmutex()
 
 
 # ── Prefix + fonts ───────────────────────────────────────────────────────────
@@ -754,11 +757,11 @@ def install_patched_qcap() -> bool:
 
 
 def install_patched_keyedmutex() -> bool:
-    """Replace DXVK, dxvk-nvapi and two Wine libraries with the builds Flex and Flow need."""
+    """Replace DXVK, dxvk-nvapi and two Wine libraries with the D3D11 / Vulkan sharing fixes."""
     return _install_patched_set(
         "keyedmutex", KEYEDMUTEX_PATCHED_URL, KEYEDMUTEX_PATCHED_SHA256, _KEYEDMUTEX_FILES,
-        what="D3D11 / Vulkan sharing (DXVK, NVAPI, Wine)", effect="NVIDIA Flex and Flow TOPs, Web Render shared textures",
-        failure="the NVIDIA Flex and Flow TOPs will not work",
+        what="D3D11 / Vulkan sharing (DXVK, NVAPI, Wine)", effect="Web Render, Engine COMP, NVIDIA Flex and Flow",
+        failure="Web Render shared textures, the Engine COMP on AMD and NVIDIA Flex / Flow will not work",
     )
 
 
@@ -833,7 +836,6 @@ def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
     info("Setting up NVIDIA CUDA and video encoding support...")
     install_patched_nvcuda()
     install_patched_nvenc()
-    install_patched_keyedmutex()
 
     if vfx is None:
         if not interactive:
@@ -857,7 +859,7 @@ def update_proton_runner() -> None:
     write_relay_scripts()
     success("Runner scripts updated")
     install_patched_qcap()
+    install_patched_keyedmutex()
     if nvidia_driver_works():
         install_patched_nvcuda()
         install_patched_nvenc()
-        install_patched_keyedmutex()

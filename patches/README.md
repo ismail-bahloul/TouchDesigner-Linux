@@ -3,8 +3,9 @@
 - [`nvcuda-wine11-d3dkmt.patch`](#nvcuda-wine11-d3dkmtpatch): the NVIDIA CUDA TOPs on Proton 11.
 - [`qcap-release-on-stop.patch`](#qcap-release-on-stoppatch): Video Device In keeps working after the TOP is deactivated.
 - [`nvenc-getinputformats.patch`](#nvenc-getinputformatspatch): the Video Stream Out TOP can encode.
-- [`dxvk-shared-buffers.patch`, `dxvk-nvapi-flex-query.patch`, `wine-keyed-mutex.patch`](#nvidia-flex-and-flow-three-patches-one-set):
+- [`dxvk-shared-buffers.patch`, `dxvk-nvapi-flex-query.patch`, `wine-keyed-mutex.patch`](#nvidia-flex-flow-and-web-render-shared-textures-one-set):
   the NVIDIA Flex and Flow TOPs.
+- [`wine-device-memory-requirements.patch`](#wine-device-memory-requirementspatch): the Engine COMP on AMD.
 
 ## `nvcuda-wine11-d3dkmt.patch`
 
@@ -225,6 +226,21 @@ What they change:
   Web Render with Use Shared Texture: black before, a local page, an https page and a WebGL
   demo render after, same as with the option off.
 
+### `wine-device-memory-requirements.patch`
+
+Applied after `wine-keyed-mutex.patch`, in the same `win32u.so`. On AMD, `TouchEngine.exe` crashed
+at startup, so the Engine COMP stayed on "Loading...".
+
+TouchDesigner creates its Vulkan device below version 1.3 and calls
+`vkGetDeviceBufferMemoryRequirementsKHR`. RADV then only has the function under that `KHR` name.
+Wine routes both names through one wrapper that always calls the name without `KHR`, which is NULL
+here: crash. NVIDIA's driver has both names, so it never showed there. Wine now falls back to the
+`KHR` one, for buffers and images. Upstream Wine master has the same code (2026-12-20).
+
+Engine COMP on the AMD iGPU (RADV): stuck on "Loading..." before, loads, runs live and reloads after.
+
+### Measurements
+
 Measured on the `--runner proton11` runner (RTX 3070 Laptop, driver 620.85.02, TD 2025.33230):
 
 | | stock | with the set | Windows, same GPU |
@@ -274,6 +290,7 @@ cd ..
 bash wineprep.sh
 cd wine
 patch -p1 < /path/to/wine-keyed-mutex.patch
+patch -p1 < /path/to/wine-device-memory-requirements.patch
 dlls/winevulkan/make_vulkan -x vk.xml -X video.xml   # regenerates the thunks (bug 1)
 tools/make_specfiles
 mkdir ../obj && cd ../obj
@@ -285,8 +302,8 @@ Strip the DLLs with `x86_64-w64-mingw32-strip` and the `.so` files with `strip`.
 in the runner's `files/lib/wine/`: `dxvk/x86_64-windows/d3d11.dll` and `dxgi.dll`,
 `nvapi/x86_64-windows/nvapi64.dll`, `x86_64-unix/win32u.so` and `winevulkan.so`.
 
-`td-install` downloads them as the `keyedmutex-DAW-GE-Proton11-6c-2.tar.gz` release asset
-(checksums pinned in `td_lib/runner.py`), on an NVIDIA GPU only, replaces the five together and
+`td-install` downloads them as the `keyedmutex-DAW-GE-Proton11-6c-3.tar.gz` release asset
+(checksums pinned in `td_lib/runner.py`), on every GPU, replaces the five together and
 keeps the stock files as `*.orig`. Only valid for that runner build: `win32u.so` must match the
 build's other Wine libraries and wineserver.
 

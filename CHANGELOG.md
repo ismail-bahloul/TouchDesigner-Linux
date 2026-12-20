@@ -9,6 +9,17 @@ All notable changes to this project are documented here.
 - **Docs: drive TouchDesigner with Claude**, using Derivative's official MCP server.
   See `docs/ai-agents.md`.
 
+### Fixed
+
+- **`--runner proton11` on AMD: the Engine COMP works.** `TouchEngine.exe` crashed on a Vulkan
+  function that AMD's driver only has under its `KHR` name.
+- **`--runner proton11` without an NVIDIA card: Web Render's Use Shared Texture works.** The fix
+  was only installed on NVIDIA. Run `td-install --update` to get both.
+
+### Changed
+
+- **`--runner proton11` was tested on an AMD iGPU**, results in `docs/runners.md`.
+
 ## [1.10.10] - 2026-12-20
 
 ### Fixed

@@ -121,9 +121,9 @@ option, so this is for the curl installer.
 - Optionally NVIDIA's **Video Effects SDK** runtime (0.7.6), downloaded from NVIDIA for your GPU
   generation (RTX 20 / 30 / 40 / 50 series, checksum pinned). The NVIDIA Background, Denoise and
   Upscaler TOPs need it; it is not a Wine thing, Windows needs it too.
-- On an NVIDIA GPU: patched **DXVK** (`d3d11`, `dxgi`), **dxvk-nvapi** and **Wine** (`win32u.so`,
-  `winevulkan.so`) builds for the NVIDIA Flex and Flow TOPs, which share D3D11 resources with
-  Vulkan through keyed mutexes. See [`patches/`](../patches/README.md).
+- Patched **DXVK** (`d3d11`, `dxgi`), **dxvk-nvapi** and **Wine** (`win32u.so`, `winevulkan.so`)
+  builds, on every GPU: Web Render, the Engine COMP and NVIDIA Flex / Flow share D3D11 resources
+  with Vulkan. See [`patches/`](../patches/README.md).
 - A **patched `qcap`** (Wine's webcam capture), so a Video Device In TOP releases the camera when
   it is deactivated or its format changes, see [`patches/`](../patches/README.md) and issue #35.
 - Small relay scripts at `runner/bin/{wine64,wine,wineboot,wineserver}` that forward to
@@ -152,11 +152,21 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | Engine COMP | checked 2026-12-20 (TD 2025.33230): `TouchEngine.exe` loads a small `.tox`, a TOP goes in and comes back with the right colors, TOP and CHOP outputs follow live at about 60 fps, and Reload works. Larger components not tried |
 | Projects stored outside `$HOME` | tried with `/var/tmp`. If TouchDesigner cannot see files on another mount, add `export PRESSURE_VESSEL_FILESYSTEMS_RW=/your/path` to `proton11.user.env` (not tried) |
 
-Existing installs get the NVENC fix and the Flex / Flow set with `td-install --update`.
+Existing installs get the NVENC fix and the patched set with `td-install --update`.
 
-| Does not work | Why |
-|---------------|-----|
-| Nothing known on this runner so far | |
+On the **AMD iGPU** of the same laptop (Radeon Vega, RADV, Mesa 26.3.2), with the NVIDIA card hidden
+from the session, 2026-12-20, TD 2025.33230:
+
+| Checked on AMD | Result |
+|----------------|--------|
+| UI, 3D (Phong, PBR, shadows, instancing), GLSL, compute, POPs, feedback, 3D textures, Bullet | about 60 fps, same picture as on the RTX 3070 |
+| Web Render TOP | works, **Use Shared Texture** included. Black with that option before the patched set was installed on AMD |
+| Engine COMP | works. Before, `TouchEngine.exe` crashed and the COMP stayed on "Loading..." |
+| NDI, Spout Out, Video Device In, Python, [TDMCP](ai-agents.md) | work |
+| Movie File In | works, decoded on the CPU: TouchDesigner's hardware decoding needs an NVIDIA GPU |
+| NVIDIA TOPs | not available, they need an NVIDIA GPU (on Windows too) |
+
+Intel GPUs and discrete AMD cards were not tried. Reports are welcome.
 
 ### Trade-offs
 
