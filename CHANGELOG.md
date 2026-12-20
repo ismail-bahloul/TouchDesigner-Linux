@@ -32,6 +32,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **Docs: the Engine COMP works on `--runner proton11`.** It was still listed as broken from an
+  old test on the default runner (#8).
 - **AUR: Soda, DXVK and winetricks are verified with SHA-256 checksums**, and winetricks is
   pinned to a release instead of `master`, the same as `td-install`.
 - **Pull requests are tested on their own code.** The distro jobs cloned `main` instead.
