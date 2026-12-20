@@ -97,7 +97,9 @@ The bundled `Assets/lucon.ttf` is generated from DejaVu Sans Mono with its `name
 
 Wine recreates the remaining symlinks (`d:`, `com*`, etc.) on first `wineboot`.
 
-**File:** `ensure_drives()` in the launcher script.
+The prefix is only copied when the user has none: `system.reg`, copied last, marks a complete one. After that the launcher never writes the package defaults over it, except for `C:\windows`, refreshed once per package update.
+
+**File:** `setup_prefix()` and `ensure_drives()` in the AUR launcher.
 
 ---
 
@@ -105,7 +107,7 @@ Wine recreates the remaining symlinks (`d:`, `com*`, etc.) on first `wineboot`.
 
 **Problem:** TouchDesigner stores its license activation in `drive_c/ProgramData/Derivative/ins*.dat`. If wineboot or a prefix update clears `ProgramData`, the user loses their license and must re-activate.
 
-**Fix:** Before wineboot runs, the launcher backups the `Derivative/` folder to `Derivative.bak/`. After wineboot, the backup is restored if the folder was cleared or overwritten.
+**Fix:** Before anything writes to the prefix, the launcher backups the `Derivative/` folder to `Derivative.bak/`. After wineboot, the backup is restored if the folder was cleared or overwritten.
 
 **File:** `backup_license()` / `restore_license()` in the launcher script.
 
