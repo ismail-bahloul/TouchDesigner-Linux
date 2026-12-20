@@ -149,6 +149,7 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | NVIDIA Flex TOP / Flex Solver COMP | checked 2026-12-06 on that install after `td-install --update`, driver 620.85.02. The Flex snippet's particles fall and settle like on Windows (same GPU, positions within 2 %). Needs the patched DXVK, dxvk-nvapi and Wine set: stock, Flex crashes at init |
 | NVIDIA Flow TOP | same check. The 5 examples of the Flow snippet render, no error. Same set: stock, TouchDesigner dies as soon as Flow runs |
 | Web Render TOP | checked 2026-12-07 (TD 2025.33230 and 2025.33500): a local page, an https page and a WebGL demo render. **Use Shared Texture** works too since 1.10.4 (two more DXVK fixes in the same set, see `patches/README.md`); before, it gave a black image |
+| Engine COMP | checked 2026-12-20 (TD 2025.33230): `TouchEngine.exe` loads a small `.tox`, a TOP goes in and comes back with the right colors, TOP and CHOP outputs follow live at about 60 fps, and Reload works. Larger components not tried |
 | Projects stored outside `$HOME` | tried with `/var/tmp`. If TouchDesigner cannot see files on another mount, add `export PRESSURE_VESSEL_FILESYSTEMS_RW=/your/path` to `proton11.user.env` (not tried) |
 
 Existing installs get the NVENC fix and the Flex / Flow set with `td-install --update`.
