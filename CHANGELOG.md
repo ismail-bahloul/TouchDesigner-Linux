@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Docs: drive TouchDesigner with Claude**, using Derivative's official MCP server.
+  See `docs/ai-agents.md`.
+
 ## [1.10.10] - 2026-12-20
 
 ### Fixed
