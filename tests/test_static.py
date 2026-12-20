@@ -2318,7 +2318,18 @@ def test_aur_launcher_keeps_user_prefix():
             crt = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "msvcp140.dll")
             _put(os.path.join(template, "drive_c", "windows", "system32", "msvcp140.dll"), "v1")
             _put(os.path.join(mod.PREFIX, "VERSION"), "TouchDesigner 2")
+            fonts_key = "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1\n"
+            _put(os.path.join(template, "system.reg"), fonts_key
+                 + '"Verdana (TrueType)"="verdana.ttf"\n"Arial (TrueType)"="arial.ttf"\n'
+                 + '"Gone (TrueType)"="gone.ttf"\n')
+            for font in ("verdana.ttf", "arial.ttf"):
+                _put(os.path.join(template, "drive_c", "windows", "Fonts", font))
+            user_sys = fonts_key + '"Arial (TrueType)"="mine.ttf"\n'
+            _put(os.path.join(mod.WINE_PREFIX, "system.reg"), user_sys)
             launch()
+            check("only the fonts the prefix lacks are registered",
+                  len(regs) == 1 and '"Verdana (TrueType)"="verdana.ttf"' in regs[0]
+                  and "Arial" not in regs[0] and "Gone" not in regs[0])
             check("a package update brings its Windows files", _cat(crt) == "v1")
             check("a package update keeps registry, license and DXVK",
                   _cat(user_reg) == reg and _cat(lic) == "ACTIVATED" and _cat(dll) == "DXVK")
@@ -2443,6 +2454,10 @@ def test_aur_pinned_sources():
     check(".SRCINFO checksums match the PKGBUILD",
           re.findall(r"^\tsha256sums = (.*)$", srcinfo, re.M) == list(sums.values()))
     pkgbuild = _cat(os.path.join(arch, "PKGBUILD"))
+    # makepkg has no network in build(): every font must be a verified source
+    font_sums = [v for k, v in sums.items() if "/corefonts/" in k]
+    check("AUR core fonts are sources with a checksum",
+          len(font_sums) == 11 and all(re.fullmatch(r"[0-9a-f]{64}", v) for v in font_sums))
     check("AUR does not call setup_dxvk.sh (gone from DXVK)", "setup_dxvk.sh" not in pkgbuild)
     check("AUR ships no world-writable folder", "chmod 777" not in pkgbuild)
 
