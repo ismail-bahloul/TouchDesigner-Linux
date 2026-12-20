@@ -2210,6 +2210,363 @@ def test_aur_launcher_license_preservation():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _load_aur_launcher(tmp, name):
+    """Import the AUR launcher with every path pointed inside ``tmp``."""
+    import importlib.util
+
+    path = os.path.join(
+        os.path.dirname(__file__), "..", "dist", "arch", "touchdesigner-launcher.py"
+    )
+    env = dict(os.environ)
+    try:
+        os.environ["HOME"] = os.path.join(tmp, "home")
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        os.environ.clear()
+        os.environ.update(env)
+    opt = os.path.join(tmp, "opt")
+    mod.PREFIX = opt
+    mod.TD_DIR = os.path.join(opt, "td")
+    mod.DXVK_DIR = os.path.join(opt, "dxvk")
+    mod.DATA_DIR = os.path.join(opt, "data")
+    mod.FIX_FILE = os.path.join(opt, "wine_ui_fixes.tox")
+    mod.LUCIDA_SRC = os.path.join(opt, "lucon.ttf")
+    mod.WINE = os.path.join(opt, "wine64")
+    mod.WINEBOOT = os.path.join(opt, "wineboot")
+    return mod
+
+
+def _put(path, text=""):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    return path
+
+
+def _cat(path):
+    with open(path) as f:
+        return f.read()
+
+
+def test_aur_launcher_keeps_user_prefix():
+    print("\n── AUR launcher keeps the user's prefix (behavioral) ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    tmp = tempfile.mkdtemp(prefix="td_aur_prefix_")
+    try:
+        mod = _load_aur_launcher(tmp, "aur_prefix_test")
+        check("AUR launcher test runs in a sandbox", mod.WINE_PREFIX.startswith(tmp))
+        template = os.path.join(mod.PREFIX, "default-prefix")
+        _put(os.path.join(template, "system.reg"), "DEFAULT")
+        _put(os.path.join(template, "user.reg"), "DEFAULT")
+        _put(os.path.join(template, "drive_c", "windows", "system32", "d3d11.dll"), "wined3d")
+        _put(os.path.join(template, "drive_c", "ProgramData", "Derivative", "ins2.dat"), "BLANK")
+        _put(os.path.join(mod.DXVK_DIR, "x64", "d3d11.dll"), "DXVK")
+        _put(mod.WINEBOOT)
+        exe = _put(os.path.join(mod.TD_DIR, "bin", "TouchDesigner.exe"))
+
+        regs = []
+
+        def wine_run(args, timeout=120):
+            if args[1:2] == ["regedit"]:
+                regs.append(_cat(args[2][2:]))
+            return 0, b"", b""
+
+        def launch(*argv):
+            regs.clear()
+            with mock.patch.object(mod, "wine_run", wine_run), \
+                    mock.patch.object(mod, "_detect_logical_dpi", lambda: 144), \
+                    mock.patch.object(mod.os, "execve") as execve, \
+                    mock.patch.object(sys, "argv", ["touchdesigner", *argv]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                mod.main()
+            return execve.call_args[0][1]
+
+        env = dict(os.environ)
+        env.pop("TD_DPI", None)
+        with mock.patch.dict(os.environ, env, clear=True):
+            cmd = launch()
+            check("first launch copies the packaged prefix",
+                  _cat(os.path.join(mod.WINE_PREFIX, "system.reg")) == "DEFAULT")
+            check("first launch applies the detected DPI",
+                  any('"LogPixels"=dword:00000090' in r for r in regs))
+            check("launches the packaged TouchDesigner", cmd == [mod.WINE, exe])
+            dll = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "d3d11.dll")
+            check("DXVK replaces Wine's d3d11.dll", _cat(dll) == "DXVK")
+            check("the DXVK override is registered",
+                  any('"d3d11"="native"' in r and "DllOverrides" in r for r in regs))
+
+            # The user activates a license, Wine writes its registry
+            lic = os.path.join(mod.LICENSE_DIR, "ins2.dat")
+            _put(lic, "ACTIVATED")
+            _put(os.path.join(mod.WINE_PREFIX, "system.reg"), "USER")
+            user_reg = os.path.join(mod.WINE_PREFIX, "user.reg")
+            reg = '[Software\\\\Wine\\\\DllOverrides] 123\n"d3d11"="builtin"\n'
+            _put(user_reg, reg)
+            launch()
+            check("second launch keeps system.reg",
+                  _cat(os.path.join(mod.WINE_PREFIX, "system.reg")) == "USER")
+            check("second launch keeps user.reg", _cat(user_reg) == reg)
+            check("second launch keeps the license", _cat(lic) == "ACTIVATED")
+            check("second launch leaves DPI and an existing DXVK override alone", regs == [])
+
+            # A package update refreshes C:\windows once, and nothing else
+            crt = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "msvcp140.dll")
+            _put(os.path.join(template, "drive_c", "windows", "system32", "msvcp140.dll"), "v1")
+            _put(os.path.join(mod.PREFIX, "VERSION"), "TouchDesigner 2")
+            launch()
+            check("a package update brings its Windows files", _cat(crt) == "v1")
+            check("a package update keeps registry, license and DXVK",
+                  _cat(user_reg) == reg and _cat(lic) == "ACTIVATED" and _cat(dll) == "DXVK")
+            _put(crt, "user")
+            launch()
+            check("the Windows files are refreshed once per package", _cat(crt) == "user")
+
+            # An interrupted first run has no system.reg yet: it starts over,
+            # still without losing a license
+            os.remove(os.path.join(mod.WINE_PREFIX, "system.reg"))
+            launch()
+            check("an incomplete prefix is completed",
+                  os.path.isfile(os.path.join(mod.WINE_PREFIX, "system.reg")))
+            check("completing the prefix keeps the license", _cat(lic) == "ACTIVATED")
+
+            # ── command line ──
+            other = _put(os.path.join(tmp, "other", "TouchDesigner.exe"))
+            toe = _put(os.path.join(tmp, "a.toe"))
+            check("--exe <path> launches that executable",
+                  launch("--exe", other, toe) == [mod.WINE, other, "z:" + os.path.realpath(toe)])
+            check("--exe=<path> works too", launch(f"--exe={other}") == [mod.WINE, other])
+
+            def exit_code(*argv):
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        launch(*argv)
+                except SystemExit as e:
+                    return e.code
+                return None
+
+            check("--exe with a missing file is refused", exit_code("--exe", "/nope.exe") == 2)
+            check("--exe without a value is refused", exit_code("--exe") == 2)
+            check("an unknown option is refused", exit_code("--nope") == 2)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_aur_launcher_toe_patching():
+    print("\n── AUR launcher .toe patching (behavioral) ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    tmp = tempfile.mkdtemp(prefix="td_aur_toe_")
+    try:
+        mod = _load_aur_launcher(tmp, "aur_toe_test")
+        for tool in ("toeexpand.exe", "toecollapse.exe"):
+            _put(os.path.join(mod.TD_DIR, "bin", tool))
+        _put(mod.FIX_FILE, "fix")
+
+        def wine_run(args, timeout=120):
+            target = args[2][2:]
+            if args[1].endswith("toeexpand.exe"):
+                is_fix = target.endswith("fix.tox")
+                patched = is_fix or "PATCHED" in _cat(target)
+                _put(os.path.join(target + ".dir", "project1.n"))
+                if patched:
+                    _put(os.path.join(target + ".dir", "wine_ui_fixes", "a.text"), "v2")
+                _put(target + ".toc", "wine_ui_fixes.n\n" if is_fix else "project1.n\n")
+            else:
+                with open(target, "a") as f:
+                    f.write(" PATCHED")
+            return 0, b"", b""
+
+        a = _put(os.path.join(tmp, "a", "show.toe"), "A")
+        b = _put(os.path.join(tmp, "b", "show.toe"), "B")
+        with mock.patch.object(mod, "wine_run", wine_run), \
+                contextlib.redirect_stdout(io.StringIO()):
+            mod.patch_toe(a)
+            mod.patch_toe(b)
+            check("projects are patched", _cat(a) == "A PATCHED" and _cat(b) == "B PATCHED")
+            mod.patch_toe(a)
+            check("a patched project is not patched twice", _cat(a) == "A PATCHED")
+            check("nothing is left next to the project",
+                  os.listdir(os.path.dirname(a)) == ["show.toe"])
+            check("backups live in the user's data folder",
+                  mod.BACKUP_DIR == os.path.join(
+                      tmp, "home", ".local", "share", "touchdesigner-linux", "backups"))
+            baks = [os.path.join(mod.BACKUP_DIR, f) for f in os.listdir(mod.BACKUP_DIR)]
+            check("same-named projects keep separate backups",
+                  sorted(_cat(p) for p in baks) == ["A", "B"])
+
+            os.utime(baks[0], (0, 0))
+            mod.prune_backups()
+            check("only old backups are pruned",
+                  [os.path.join(mod.BACKUP_DIR, f) for f in os.listdir(mod.BACKUP_DIR)] == baks[1:])
+
+            c = _put(os.path.join(tmp, "c", "show.toe"), "C")
+            mod.BACKUP_DIR = _put(os.path.join(tmp, "not-a-dir"))
+            mod.patch_toe(c)
+            check("no backup, no patch", _cat(c) == "C")
+            check("a refused patch leaves nothing behind",
+                  os.listdir(os.path.dirname(c)) == ["show.toe"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_aur_pinned_sources():
+    print("\n── AUR pinned sources ──")
+    import re
+
+    from td_lib import wine
+
+    arch = os.path.join(os.path.dirname(__file__), "..", "dist", "arch")
+    out = subprocess.run(
+        ["bash", "-c", 'source "$1"; for i in "${!source[@]}"; do '
+         'echo "${source[$i]} ${sha256sums[$i]}"; done', "_", os.path.join(arch, "PKGBUILD")],
+        capture_output=True, text=True,
+    ).stdout
+    sums = dict(line.rsplit(" ", 1) for line in out.splitlines())
+
+    def entry(url):
+        return next((v for k, v in sums.items() if k.endswith("::" + url)), None)
+
+    check("AUR Soda matches td_lib/wine.py", entry(wine.SODA_URL) == wine.SODA_SHA256)
+    check("AUR DXVK matches td_lib/wine.py", entry(wine.DXVK_URL) == wine.DXVK_SHA256)
+    check("AUR winetricks matches td_lib/wine.py",
+          entry(wine.WINETRICKS_URL) == wine.WINETRICKS_SHA256)
+    srcinfo = _cat(os.path.join(arch, ".SRCINFO"))
+    check(".SRCINFO sources match the PKGBUILD",
+          re.findall(r"^\tsource = (.*)$", srcinfo, re.M) == list(sums))
+    check(".SRCINFO checksums match the PKGBUILD",
+          re.findall(r"^\tsha256sums = (.*)$", srcinfo, re.M) == list(sums.values()))
+    pkgbuild = _cat(os.path.join(arch, "PKGBUILD"))
+    check("AUR does not call setup_dxvk.sh (gone from DXVK)", "setup_dxvk.sh" not in pkgbuild)
+    check("AUR ships no world-writable folder", "chmod 777" not in pkgbuild)
+
+
+def test_install_keeps_user_installer():
+    print("\n── Install: whose installer is it ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import desktop, distro, editor, install, launcher, patcher, patches
+    from td_lib import runner, touchdesigner, wine
+    from td_lib.cli import parse_args
+
+    tmp = tempfile.mkdtemp(prefix="td_install_keep_")
+    noop = lambda *a, **k: None  # noqa: E731
+    stubs = [
+        (distro, "detect_distro", lambda: mock.Mock(distro_name="x", package_manager="y")),
+        (distro, "install_packages", noop),
+        (runner, "choose_runner", lambda *a: "soda"),
+        (runner, "ensure_runner_compatible", noop),
+        (patcher, "patch_ids_dlls", noop),
+        (patches, "patch_toe_projects_in_drive", noop),
+        (launcher, "create_launcher_script", noop),
+        (desktop, "run_desktop_integration", noop),
+        (editor, "setup_native_editor", noop),
+        (touchdesigner, "DOWNLOAD_DIR", tmp),
+        (touchdesigner, "fetch_available_versions", lambda: ["2025.99999"]),
+        (touchdesigner, "install_touchdesigner", lambda *a, **k: True),
+        (touchdesigner, "download_file", lambda url, dest, *a, **k: bool(_put(dest, "new"))),
+        (wine, "WINETRICKS_TMP", os.path.join(tmp, "wt")),
+    ] + [
+        (wine, name, noop)
+        for name in ("download_soda_runner", "setup_wine_prefix", "download_winetricks",
+                     "install_windows_deps", "install_lucida_console", "install_dxvk")
+    ]
+
+    def run(*argv):
+        with contextlib.ExitStack() as stack:
+            for obj, name, value in stubs:
+                stack.enter_context(mock.patch.object(obj, name, value))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            install.run_install(parse_args(["--install", "-n", *argv]))
+
+    try:
+        mine = _put(os.path.join(tmp, "TouchDesigner.2025.1.exe"), "mine")
+        run("-i", mine)
+        check("-i: an installer in the download folder is kept", os.path.isfile(mine))
+
+        dest = os.path.join(tmp, "TouchDesigner.2025.99999.exe")
+        run()
+        check("an installer downloaded by this run is removed", not os.path.exists(dest))
+        _put(dest, "already there")
+        run()
+        check("an installer that was already there is kept", os.path.isfile(dest))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_uninstall_one_version():
+    print("\n── Uninstall one version ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import cleanup, desktop, touchdesigner
+
+    tmp = tempfile.mkdtemp(prefix="td_uninstall_one_")
+    apps, desk = os.path.join(tmp, "apps"), os.path.join(tmp, "desk")
+    programs = os.path.join(tmp, "prefix", "drive_c", "Program Files")
+    try:
+        with contextlib.ExitStack() as stack:
+            for obj, name, value in [
+                (touchdesigner, "WINE_PREFIX", os.path.join(tmp, "prefix")),
+                (cleanup, "APPLICATIONS_DIR", apps), (cleanup, "DESKTOP_DIR", desk),
+                (desktop, "APPLICATIONS_DIR", apps), (desktop, "DESKTOP_DIR", desk),
+                (desktop, "_update_desktop_database", lambda: None),
+                (desktop, "_trust_desktop_file", lambda p: None),
+            ]:
+                stack.enter_context(mock.patch.object(obj, name, value))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            os.makedirs(apps)
+            os.makedirs(desk)
+            for v in ("2025.1000", "2025.2000", "2025.3000"):
+                _put(os.path.join(programs, f"TouchDesigner {v}", "bin", "TouchDesigner.exe"))
+                _put(os.path.join(programs, f"TouchDesigner {v}", "Samples", "a.toe"))
+            _put(os.path.join(apps, "touchdesigner.desktop"), "main")
+            desktop.create_versioned_shortcuts("icon")
+            before = len(os.listdir(apps)), len(os.listdir(desk))
+
+            roots = {v: r for r, v in touchdesigner.discover_installed_versions()}
+            removed = cleanup.uninstall_selected_versions([roots["2025.1000"]])
+
+        check("versioned shortcuts were created first", before == (4, 3))
+        check("one version removed", removed == 1)
+        check("the whole version folder is gone, the others stay",
+              sorted(os.listdir(programs)) == ["TouchDesigner 2025.2000", "TouchDesigner 2025.3000"])
+        check("its menu entry is gone, the others stay", sorted(os.listdir(apps)) == [
+            "touchdesigner-2025.2000.desktop", "touchdesigner-2025.3000.desktop",
+            "touchdesigner.desktop"])
+        check("its desktop icon is gone, the others stay", sorted(os.listdir(desk)) == [
+            "TouchDesigner-2025.2000.desktop", "TouchDesigner-2025.3000.desktop"])
+        check("version_root never climbs out of a TouchDesigner folder",
+              cleanup.version_root("/p/drive_c/bin") == "/p/drive_c/bin")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_ci_tests_the_proposed_code():
+    print("\n── CI workflows ──")
+    wf = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
+    tests = _cat(os.path.join(wf, "tests.yml"))
+    check("CI checks out the triggering ref, not a clone of main",
+          "git clone" not in tests and tests.count("actions/checkout@") == 3)
+    bump = _cat(os.path.join(wf, "bump-td.yml"))
+    publish = bump[bump.index("\n  publish:"):]
+    check("a TouchDesigner bump is published only after a real AUR build",
+          "needs: [detect, build]" in publish
+          and "build_aur.sh" in bump[:bump.index("\n  publish:")]
+          and bump.count("aur_push.sh") == publish.count("aur_push.sh") == 1)
+
+
 def test_install_sh_sync():
     print("\n── install.sh clone sync ──")
     repo = os.path.join(os.path.dirname(__file__), "..")
@@ -3475,6 +3832,12 @@ def main():
     test_progress_bar_format()
     test_aur_launcher_parity()
     test_aur_launcher_license_preservation()
+    test_aur_launcher_keeps_user_prefix()
+    test_aur_launcher_toe_patching()
+    test_aur_pinned_sources()
+    test_install_keeps_user_installer()
+    test_uninstall_one_version()
+    test_ci_tests_the_proposed_code()
     test_install_sh_sync()
     test_self_update()
     test_td_installer_formats()
