@@ -1,7 +1,6 @@
 """Cleanup and uninstall workflows."""
 
 import os
-import re
 import shutil
 import subprocess
 
@@ -11,7 +10,7 @@ from .launcher import (
     TD_INSTALL_COMMAND,
     is_installer_command,
 )
-from .touchdesigner import detect_version_from_exe, discover_installed_versions
+from .touchdesigner import discover_installed_versions
 from .utils import (
     TD_BASE_DIR,
     Colors,
@@ -40,12 +39,47 @@ MIME_DIR = os.path.expanduser("~/.local/share/mime/packages")
 # ── Uninstall single versions ───────────────────────────────────────────────
 
 
+def version_root(install_dir: str) -> str:
+    """The whole directory of a TouchDesigner version.
+
+    ``discover_installed_versions`` returns the folder that holds
+    TouchDesigner.exe, which is ``TouchDesigner <version>/bin``. Only step up to
+    a folder that is clearly TouchDesigner's own.
+    """
+    path = install_dir.rstrip("/")
+    parent = os.path.dirname(path)
+    if os.path.basename(path).lower() == "bin" and os.path.basename(
+        parent
+    ).lower().startswith("touchdesigner"):
+        return parent
+    return install_dir
+
+
+def _remove_version_shortcuts(root: str) -> None:
+    """Remove the versioned shortcuts that launch an executable inside ``root``."""
+    for d in [DESKTOP_DIR, APPLICATIONS_DIR]:
+        if not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            if not (f.lower().startswith("touchdesigner-") and f.endswith(".desktop")):
+                continue
+            path = os.path.join(d, f)
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    ours = f'--exe "{root.rstrip("/")}/' in fh.read()
+            except OSError:
+                continue
+            if ours:
+                safe_rm(path)
+
+
 def uninstall_selected_versions(selected_roots: list[str]) -> int:
     """Remove selected TouchDesigner version directories.
     Returns the number of successfully removed versions."""
     removed = 0
 
-    for root in selected_roots:
+    for selected in selected_roots:
+        root = version_root(selected)
         if not os.path.isdir(root):
             warning(f"Already missing: {root}")
             continue
@@ -54,21 +88,7 @@ def uninstall_selected_versions(selected_roots: list[str]) -> int:
         info(f"Removing: {pretty}")
         safe_rm(root)
         removed += 1
-
-        # Remove version-specific shortcuts
-        version = detect_version_from_exe(
-            os.path.join(root, "bin", "TouchDesigner.exe")
-        )
-        if version:
-            safe_version = re.sub(r"[^a-zA-Z0-9._-]", "-", version)
-            for d in [DESKTOP_DIR, APPLICATIONS_DIR]:
-                for f in [
-                    f"TouchDesigner-{safe_version}.desktop",
-                    f"touchdesigner-{safe_version}.desktop",
-                ]:
-                    path = os.path.join(d, f)
-                    if os.path.isfile(path):
-                        safe_rm(path)
+        _remove_version_shortcuts(root)
 
     # If <= 1 version remains, remove all version-specific shortcuts
     remaining = discover_installed_versions()
@@ -267,7 +287,7 @@ def show_uninstall_menu() -> bool:
     # Build options list: versions + Uninstall Everything + Cancel
     options = []
     for install_dir, version in versions:
-        pretty = install_dir.replace(WINE_PREFIX + "/drive_c/", "")
+        pretty = version_root(install_dir).replace(WINE_PREFIX + "/drive_c/", "")
         label = f"TouchDesigner {version}" if version != "unknown" else "TouchDesigner"
         options.append(("version", label, pretty, install_dir))
     options.append(
