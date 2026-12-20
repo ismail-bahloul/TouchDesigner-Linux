@@ -4,6 +4,35 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **AUR: your Wine prefix is no longer reset at every launch.** The launcher looked for
+  `system.reg` in the wrong folder, so it copied the packaged prefix over yours each time:
+  registry settings were lost. The prefix is now only created once, and a package update
+  only refreshes its Windows system files.
+- **AUR: DXVK was never installed.** The package called `setup_dxvk.sh`, which DXVK no longer
+  ships, and the error was hidden, so TouchDesigner ran on wined3d. The launcher now installs
+  the packaged DXVK into the prefix, existing ones included. A DLL override you set yourself
+  is left alone.
+- **AUR: UI scaling auto-detection now runs on the first launch.** It was always skipped. On an
+  existing prefix, use `td-install --dpi`.
+- **AUR: `touchdesigner --exe <path>` works**, and unknown options are refused instead of being
+  opened as a project.
+- **AUR: no more `.toc` file left next to your projects**, and two projects with the same file
+  name no longer overwrite each other's backup. Backups are now in
+  `~/.local/share/touchdesigner-linux/backups/`; older ones stay in `/opt/touchdesigner/backups/`.
+- **The installer no longer deletes a TouchDesigner `.exe` that is yours** (`-i`, the file
+  picker, or a file already in the download folder). Only what it downloaded itself is removed.
+- **Uninstalling one version removes its whole folder and its shortcuts.** Only `bin/` was
+  deleted before.
+
+### Changed
+
+- **AUR: Soda, DXVK and winetricks are verified with SHA-256 checksums**, and winetricks is
+  pinned to a release instead of `master`, the same as `td-install`.
+- **Pull requests are tested on their own code.** The distro jobs cloned `main` instead.
+- **A new TouchDesigner version reaches the AUR only after the package was really built** with it.
+
 ## [1.10.9] - 2026-12-13
 
 ### Fixed
