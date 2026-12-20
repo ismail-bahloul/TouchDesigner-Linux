@@ -294,6 +294,32 @@ def test_bare_action_translation():
         check(f"{word} → {flag}", mod.translate_action_arg([word, "x"]) == [flag, "x"])
 
 
+def test_uninstall_never_installs():
+    print("\n── uninstall never falls through to install ──")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    from unittest import mock
+
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    loader = SourceFileLoader("td_install_script_uninst", os.path.join(repo, "td-install"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("td_install_script_uninst", loader))
+    loader.exec_module(mod)
+
+    for label, argv, env in (
+        ("-n", ["uninstall", "-n"], {"DISPLAY": ":99"}),
+        ("no display (ssh)", ["uninstall"], {"DISPLAY": "", "WAYLAND_DISPLAY": ""}),
+    ):
+        for removed in (False, True):
+            calls = []
+            with mock.patch.object(sys, "argv", ["td-install", *argv]), \
+                    mock.patch.dict(os.environ, env), \
+                    mock.patch("td_lib.container.is_container_install", lambda: False), \
+                    mock.patch.object(mod, "run_uninstall", lambda a, r=removed: calls.append("uninstall") or r), \
+                    mock.patch.object(mod, "run_install", lambda a: calls.append("install")):
+                mod.main()
+            check(f"uninstall, {label}, removed={removed}: no install", calls == ["uninstall"])
+
+
 def test_container_auto_bootstrap():
     print("\n\u2500\u2500 td-install auto container re-entry \u2500\u2500")
     import importlib.util
@@ -3873,6 +3899,7 @@ def main():
     test_cli_args()
     test_container_cli_args()
     test_bare_action_translation()
+    test_uninstall_never_installs()
     test_container_auto_bootstrap()
     test_container_module()
     test_dry_run()
