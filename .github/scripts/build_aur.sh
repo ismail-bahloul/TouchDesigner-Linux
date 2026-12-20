@@ -38,4 +38,8 @@ for f in td/bin/TouchDesigner.exe td/bin/toeexpand.exe wine/bin/wine64 \
         exit 1
     fi
 done
+if [ -z "$(find "$pkg/default-prefix/drive_c/windows/Fonts" -iname arial.ttf)" ]; then
+    echo "::error::the core fonts are missing from the package"
+    exit 1
+fi
 echo "AUR package built: $(grep -m1 '^_td_ver=' "$work/PKGBUILD")"

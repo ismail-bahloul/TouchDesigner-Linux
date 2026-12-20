@@ -14,6 +14,10 @@ All notable changes to this project are documented here.
   ships, and the error was hidden, so TouchDesigner ran on wined3d. The launcher now installs
   the packaged DXVK into the prefix, existing ones included. A DLL override you set yourself
   is left alone.
+- **AUR: TouchDesigner could quit with "Failing to load system fonts".** `makepkg` has no
+  network during `build()`, so winetricks could not download the Microsoft core fonts, and
+  the error was hidden. The fonts are now package sources, and the build stops if they are
+  missing.
 - **AUR: UI scaling auto-detection now runs on the first launch.** It was always skipped. On an
   existing prefix, use `td-install --dpi`.
 - **AUR: `touchdesigner --exe <path>` works**, and unknown options are refused instead of being

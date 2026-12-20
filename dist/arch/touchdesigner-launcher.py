@@ -393,20 +393,57 @@ def ensure_dxvk():
         print("  DXVK: could not register the DLL overrides")
 
 
-def _dll_overrides():
-    """Names of the DLLs that have an override in the prefix registry."""
-    names = set()
+def _reg_values(reg_file, key):
+    """Raw ``name -> value`` pairs of one key in a Wine registry file."""
+    header = "[" + key.replace("\\", "\\\\") + "]"
+    values = {}
     in_section = False
     try:
-        with open(os.path.join(WINE_PREFIX, "user.reg"), errors="replace") as f:
+        with open(reg_file, encoding="utf-8", errors="replace") as f:
             for line in f:
                 if line.startswith("["):
-                    in_section = line.startswith("[Software\\\\Wine\\\\DllOverrides]")
-                elif in_section and line.startswith('"'):
-                    names.add(line[1:].split('"', 1)[0].lstrip("*").lower())
+                    in_section = line.startswith(header)
+                elif in_section and line.startswith('"') and '"=' in line:
+                    name, value = line[1:].rstrip("\r\n").split('"=', 1)
+                    values[name] = value
     except OSError:
         pass
-    return names
+    return values
+
+
+def _dll_overrides():
+    """Names of the DLLs that have an override in the prefix registry."""
+    values = _reg_values(
+        os.path.join(WINE_PREFIX, "user.reg"), "Software\\Wine\\DllOverrides"
+    )
+    return {name.lstrip("*").lower() for name in values}
+
+
+def ensure_core_fonts():
+    """Register the packaged fonts the prefix does not know yet.
+
+    Prefixes created by packages without the Microsoft core fonts get the files
+    from refresh_windows_files(), but TouchDesigner only finds Verdana, its UI
+    font, once it is in the registry. Existing entries are left alone.
+    """
+    key = LUCIDA_REG.split("\\", 1)[1]
+    packaged = _reg_values(f"{PREFIX}/default-prefix/system.reg", key)
+    known = _reg_values(os.path.join(WINE_PREFIX, "system.reg"), key)
+    missing = {
+        name: value
+        for name, value in packaged.items()
+        if name not in known and os.path.isfile(os.path.join(LUCIDA_FONTS, value.strip('"')))
+    }
+    if not missing:
+        return
+    tmp = tempfile.mkdtemp(prefix="td_fonts_")
+    reg_file = os.path.join(tmp, "fonts.reg")
+    with open(reg_file, "w") as f:
+        f.write(f"REGEDIT4\n\n[HKEY_LOCAL_MACHINE\\{key}]\n")
+        for name, value in missing.items():
+            f.write(f'"{name}"={value}\n')
+    wine_run([WINE, "regedit", f"z:{reg_file}"], timeout=30)
+    shutil.rmtree(tmp, True)
 
 
 def ensure_lucida_font():
@@ -743,6 +780,7 @@ def main():
     is_first_launch = not os.path.isfile(INIT_FLAG)
     ensure_wine_ready()
     ensure_dxvk()
+    ensure_core_fonts()
     ensure_lucida_font()
     apply_font_dpi(is_first_launch)
     if had_license:
