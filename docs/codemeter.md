@@ -3,7 +3,7 @@
 TouchDesigner's licensing runs on **Wibu-Systems CodeMeter** (USB license
 dongles, CmActLicenses, floating cloud licenses). This page explains how
 dongle licenses can be used with the Wine setup, and what the
-`td-install --codemeter` command does.
+`touchdesigner codemeter` command does.
 
 > **Status (2026-09): the service blocker is solved on Wine 11.** Under the
 > project's Wine 9.0 TkG/Soda runner, `CodeMeter.exe` still stalls during
@@ -14,7 +14,7 @@ dongle licenses can be used with the Wine setup, and what the
 >
 > The **server side works** (native Linux / Docker / Windows / macOS
 > CodeMeter instances serve licenses over the LAN). On the **client side**,
-> the runtime installs without msiexec (`td-install --codemeter install`),
+> the runtime installs without msiexec (`touchdesigner codemeter install`),
 > and `cpsrt.dll` loads under Wine 9.0 with runtime 7.60d (the `c000007b`
 > loader failure only affects runtimes 8.41a and 9.10). A full license
 > checkout against a license server has not been verified yet.
@@ -44,9 +44,9 @@ server and client machines need the CodeMeter Runtime installed.
 | Capability | Under Wine | Notes |
 | --- | --- | --- |
 | Software licenses (`ins*.dat`) | ✅ | TD reads them without any runtime installed |
-| Runtime detection / config CLI | ✅ | `td-install --codemeter status\|servers\|add-server` work |
+| Runtime detection / config CLI | ✅ | `touchdesigner codemeter status\|servers\|add-server` work |
 | Runtime CLI tools (`cmu.exe`/`cmu32.exe`) | ✅ | Version output works; used for server-list management |
-| Runtime **installation** | ✅ | `td-install --codemeter install <path>` extracts natively (innoextract/7z) - no msiexec |
+| Runtime **installation** | ✅ | `touchdesigner codemeter install <path>` extracts natively (innoextract/7z) - no msiexec |
 | Network **server** (share a license) | ✅ via native Linux/Docker | Validated with the official `wibusystems/codemeter` container |
 | CodeMeter **service** (`CodeMeter.exe`) | ⚠️ Wine 11 ✅ / Wine 9 ❌ | Wine 9: 8.41a/9.10 fail on `cpsrt.dll` (`c000007b`), 7.60d stalls during init (1 thread, no port 22350). Wine 11: 7.60d starts, 12 threads, listens on 22350 |
 | Network **client** under Wine (borrow) | ⚠️ not verified end-to-end | The service now starts on Wine 11. A full license checkout still needs a license server or dongle |
@@ -57,7 +57,7 @@ Three problems were found, one of which is now solved:
 1. **The Wibu MSI doesn't install under Wine.** `msiexec` hangs in
    `-Embedding` mode for 20+ minutes (tested with the official
    `CodeMeterRuntime` 8.41a/9.10 downloads). **Solved:**
-   `td-install --codemeter install <path>` extracts the installer natively
+   `touchdesigner codemeter install <path>` extracts the installer natively
    on the host (innoextract for Inno setups, `7z` for WiX/MSI bundles - the
    official 7.60d download is a WiX bundle that innoextract rejects but 7z
    unwraps) and lifts the files into the prefix, no msiexec involved.
@@ -120,13 +120,13 @@ Put the dongle on any machine on your LAN and enable the network server:
 ### Diagnostics, installation & configuration (working)
 
 ```bash
-td-install --codemeter status            # report: installed? running? servers?
-td-install --codemeter install <path>    # install a runtime without msiexec (see below)
-td-install --codemeter setup             # start the runtime + show next steps
-td-install --codemeter start             # start CodeMeter.exe now
-td-install --codemeter add-server <ip>   # add a license server to the search list
-td-install --codemeter remove-server <ip>
-td-install --codemeter servers           # show the current search list
+touchdesigner codemeter status            # report: installed? running? servers?
+touchdesigner codemeter install <path>    # install a runtime without msiexec (see below)
+touchdesigner codemeter setup             # start the runtime + show next steps
+touchdesigner codemeter start             # start CodeMeter.exe now
+touchdesigner codemeter add-server <ip>   # add a license server to the search list
+touchdesigner codemeter remove-server <ip>
+touchdesigner codemeter servers           # show the current search list
 ```
 
 These commands act on the project prefix
@@ -138,7 +138,7 @@ different Wine binary. This is how you drive the Wine 11 / UMU prefix where
 ```bash
 WINEPREFIX=/path/to/umu-prefix \
 WINELOADER=/path/to/proton/files/bin/wine64 \
-  td-install --codemeter status
+  touchdesigner codemeter status
 ```
 
 Behind the scenes:
@@ -154,7 +154,7 @@ Behind the scenes:
 
 ### Installing the runtime without msiexec
 
-`td-install --codemeter install <path>` extracts a CodeMeter Runtime
+`touchdesigner codemeter install <path>` extracts a CodeMeter Runtime
 installer natively on the host and lays the files into the Wine prefix at
 the locations a Windows install would use. It accepts either format:
 
@@ -171,8 +171,8 @@ anything - `msiexec` is never invoked. The launcher also auto-starts
 TouchDesigner's "Install Runtime for Dongle Licensing" option (TD is
 extracted, not executed), and the AUR package does not ship the runtime
 either. It only ever appears in the prefix when you run
-`td-install --codemeter install <path>` explicitly, and
-`td-install --codemeter remove` removes it again. This keeps the default
+`touchdesigner codemeter install <path>` explicitly, and
+`touchdesigner codemeter remove` removes it again. This keeps the default
 setup free of the runtime's startup cost (the "Checking CodeMeter
 licenses..." splash and its delay, which is long while the service cannot
 start under Wine 9.0).
@@ -220,9 +220,9 @@ Things worth trying, in order:
    each trial is now a 30-second operation:
 
    ```bash
-   td-install --codemeter install ~/Downloads/CodeMeterRuntime_*.exe
-   td-install --codemeter start
-   td-install --codemeter status        # expect: Running: yes
+   touchdesigner codemeter install ~/Downloads/CodeMeterRuntime_*.exe
+   touchdesigner codemeter start
+   touchdesigner codemeter status        # expect: Running: yes
    ss -ltn | grep 22350                 # expect: CodeMeter.exe listening
    ```
 
@@ -234,8 +234,8 @@ Things worth trying, in order:
    failure.
 
 If you have a dongle and a compatible runtime setup, the round-trip to test
-is: `td-install --codemeter install <runtime>`, `td-install --codemeter
-status` (expect `Running: yes`), `td-install --codemeter add-server
+is: `touchdesigner codemeter install <runtime>`, `touchdesigner codemeter
+status` (expect `Running: yes`), `touchdesigner codemeter add-server
 <server-ip>`, then launch TD and check the Key Manager. The license server
 can be any machine on the LAN with the dongle plugged in and its network
 server enabled - or a second machine running the native Linux/Docker
@@ -252,7 +252,7 @@ server above.
   normally (see the update above).
 - **Client can't find the server** → check the server's firewall (port
   22350 TCP/UDP), verify the client can ping it, then
-  `td-install --codemeter add-server <ip>`. Look at the **Events** tab in the
+  `touchdesigner codemeter add-server <ip>`. Look at the **Events** tab in the
   CodeMeter WebAdmin for clues.
 - **CmDust log** (for support): plug in / configure, run TouchDesigner once,
   then run `cmu32.exe --cmdust` from

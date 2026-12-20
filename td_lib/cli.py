@@ -7,7 +7,8 @@ import sys
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="td-install",
+        # "touchdesigner install --help" goes through the launcher, which sets this
+        prog=os.environ.get("TD_PROG") or "td-install",
         description="Install TouchDesigner on Linux.",
         epilog="Report issues: https://github.com/ismail-bahloul/TouchDesigner-Linux/issues",
     )

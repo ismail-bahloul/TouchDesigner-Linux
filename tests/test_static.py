@@ -290,6 +290,8 @@ def test_bare_action_translation():
         == ["--container", "--install", "-n"],
     )
     check("empty argv untouched", mod.translate_action_arg([]) == [])
+    for word, flag in (("doctor", "--diagnose"), ("dpi", "--dpi"), ("pip", "--pip"), ("codemeter", "--codemeter")):
+        check(f"{word} → {flag}", mod.translate_action_arg([word, "x"]) == [flag, "x"])
 
 
 def test_container_auto_bootstrap():
@@ -1313,6 +1315,38 @@ def test_launcher_script():
                   and "--help" in result.stderr)
         except (FileNotFoundError, subprocess.TimeoutExpired):
             skip("launcher unknown-flag check (bash not available)")
+
+        # Commands go to td-install, with every argument intact
+        home = tempfile.mkdtemp(prefix="td_cmd_test_")
+        try:
+            fake = os.path.join(home, ".local", "bin", "td-install")
+            os.makedirs(os.path.dirname(fake))
+            # A stub notify-send: a failing launcher must not pop up on the real desktop
+            stub = os.path.join(home, "stub")
+            os.makedirs(stub)
+            with open(os.path.join(stub, "notify-send"), "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(os.path.join(stub, "notify-send"), 0o755)
+            env = {**os.environ, "HOME": home, "PATH": f"{stub}:/usr/bin:/bin"}
+            env.pop("TD_BASE_DIR", None)
+
+            def run(*argv):
+                return subprocess.run(["bash", path, *argv], capture_output=True, text=True, timeout=10, env=env)
+
+            if not shutil.which("td-install", path=env["PATH"]):
+                r = run("update")
+                check("a command without td-install says how to reinstall", r.returncode == 1 and "install.sh" in r.stderr)
+            with open(fake, "w") as f:
+                f.write('#!/bin/bash\nprintf "%s|" "$TD_PROG" "$@"\nexit 7\n')
+            os.chmod(fake, 0o755)
+            for word in ("install", "update", "uninstall", "doctor", "dpi", "pip", "codemeter"):
+                r = run(word, "a b", "--c")
+                check(f"touchdesigner {word} runs td-install",
+                      (r.stdout, r.returncode) == (f"touchdesigner|{word}|a b|--c|", 7))
+            r = run("./update")
+            check("a path is never taken for a command", "touchdesigner|" not in r.stdout)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
 
         # Validate bash syntax (no execution, just parse)
         try:
@@ -2363,6 +2397,25 @@ def test_aur_launcher_keeps_user_prefix():
             check("--exe with a missing file is refused", exit_code("--exe", "/nope.exe") == 2)
             check("--exe without a value is refused", exit_code("--exe") == 2)
             check("an unknown option is refused", exit_code("--nope") == 2)
+
+            # ── commands ──
+            calls = []
+
+            def fake_execve(exe, argv, env):
+                calls.append((os.path.basename(exe), argv[1:], env))
+                raise SystemExit(0)
+
+            for word in ("doctor", "dpi", "pip", "codemeter"):
+                with mock.patch.object(mod.os, "execve", fake_execve), \
+                        mock.patch.object(mod, "ORIG_ENV", {"PATH": "/usr/bin"}), \
+                        contextlib.suppress(SystemExit):
+                    mod.run_command([word, "a b"])
+            check("commands go to td-install",
+                  [c[:2] for c in calls] == [("td-install", [w, "a b"]) for w in ("doctor", "dpi", "pip", "codemeter")])
+            check("td-install does not get the launcher's Wine settings",
+                  [c[2] for c in calls] == [{"PATH": "/usr/bin", "TD_PROG": "touchdesigner"}] * 4)
+            check("update and uninstall are left to pacman",
+                  (exit_code("update"), exit_code("uninstall"), exit_code("install")) == (1, 1, 0))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -3140,12 +3193,12 @@ def test_dpi_module():
     aur = open(os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")).read()
     check(
         "AUR launcher reads the .td_dpi pin",
-        ".td_dpi" in aur and "td-install --dpi" in aur,
+        ".td_dpi" in aur and "touchdesigner dpi" in aur,
     )
     shell = open(os.path.join(repo, "td_lib", "launcher.py")).read()
     check(
         "shell launcher reads the .td_dpi pin",
-        '.td_dpi"' in shell and "td-install --dpi" in shell,
+        '.td_dpi"' in shell and "touchdesigner dpi" in shell,
     )
 
 

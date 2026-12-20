@@ -70,7 +70,7 @@ The bundled `Assets/lucon.ttf` is generated from DejaVu Sans Mono with its `name
 
 **Fix:** On first launch the launcher detects the display's logical DPI (`Xft.dpi` via `xrdb`, falling back to `xdpyinfo`) and writes the matching value (`96`, `120`, `144` or `192`) to `LogPixels` in `HKEY_CURRENT_CONFIG\Software\Fonts`. It runs after `wineboot`, which would otherwise reset the value, and is skipped on later launches so the prefix keeps it.
 
-**Override:** `td-install --dpi 120` records a persistent value (survives launches and updates), or `TD_DPI=120 touchdesigner` for a one-off launch. The persistent choice is stored in `prefix/.td_dpi`, which the launcher reads before falling back to auto-detection.
+**Override:** `touchdesigner dpi 120` records a persistent value (survives launches and updates), or `TD_DPI=120 touchdesigner` for a one-off launch. The persistent choice is stored in `prefix/.td_dpi`, which the launcher reads before falling back to auto-detection.
 
 **File:** `apply_font_dpi()` (AUR launcher) and the `UI scaling (LogPixels)` block in the generated shell launcher (`td_lib/launcher.py`).
 
@@ -111,13 +111,13 @@ The prefix is only copied when the user has none: `system.reg`, copied last, mar
 
 **File:** `backup_license()` / `restore_license()` in the launcher script.
 
-A full uninstall (`td-install --uninstall` → *Uninstall EVERYTHING*) removes the whole prefix - including `ins*.dat` - so the license activation is lost by design. The uninstaller prints a warning before deleting it (`_warn_license_loss()` in `td_lib/cleanup.py`), and removing a single version does **not** touch the license.
+A full uninstall (`touchdesigner uninstall` → *Uninstall EVERYTHING*) removes the whole prefix - including `ins*.dat` - so the license activation is lost by design. The uninstaller prints a warning before deleting it (`_warn_license_loss()` in `td_lib/cleanup.py`), and removing a single version does **not** touch the license.
 
 ---
 
 ## Diagnostics
 
-`td-install --diagnose` checks system health in one command:
+`touchdesigner doctor` checks system health in one command:
 - OS and kernel version
 - GPU(s) and Vulkan support
 - Disk space
@@ -133,7 +133,7 @@ This is the first thing to ask when someone reports an issue.
 
 **Problem:** TouchDesigner's licensing runs on Wibu-Systems CodeMeter. The TD installer installs the CodeMeter Runtime into the prefix ("Install Runtime for Dongle Licensing"), but Wine does not auto-start Windows services, so `CodeMeter.exe` never runs, leaving dongle and network-shared licenses unreachable.
 
-**Fix:** A `td-install --codemeter` command detects the runtime, starts it, and manages the client's Server Search List (`cmu32 --add-server`/`cmu.exe`, with a registry fallback). The launcher auto-starts `CodeMeter.exe` if installed.
+**Fix:** A `touchdesigner codemeter` command detects the runtime, starts it, and manages the client's Server Search List (`cmu32 --add-server`/`cmu.exe`, with a registry fallback). The launcher auto-starts `CodeMeter.exe` if installed.
 
 **Current limitation (tested 2026-08):** the CodeMeter service itself does not start under the project's Wine runner: Wibu's AxProtector-protected `cpsrt.dll` fails to map (`c000007b`), so the network client path under Wine is blocked for now. The server side (native Linux / Docker / other hosts, UDP/TCP 22350) works and is validated; the tooling remains useful for detection and configuration. See [`docs/codemeter.md`](codemeter.md) for the full picture.
 

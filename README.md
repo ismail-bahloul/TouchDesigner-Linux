@@ -70,10 +70,22 @@ for what works and what doesn't.
 - **Update** -> Run the installer and choose **2. Update**
 - **Uninstall** -> Run the installer and choose **3. Uninstall**
 
-After the first install, the installer itself is available as `td-install`
-(a wrapper in `~/.local/bin/`, next to the `touchdesigner` command), so there
-is nothing to re-download: `td-install`, `td-install --update`,
-`td-install --diagnose`, `td-install --uninstall`.
+After the first install, everything goes through the `touchdesigner` command:
+
+```bash
+touchdesigner                    # start TouchDesigner
+touchdesigner project.toe        # open a project
+touchdesigner install            # install another version
+touchdesigner update             # update the installer, the launcher and the fixes
+touchdesigner uninstall          # remove a version, or everything
+touchdesigner doctor             # check the system and the install
+touchdesigner dpi 120            # UI scaling
+touchdesigner pip install numpy  # Python packages
+```
+
+On an install older than 1.11, run `td-install --update` once to get these commands.
+`td-install` and its options still work. With the AUR package, `install`, `update` and
+`uninstall` are left to pacman.
 
 An update first brings the installer itself up to date (the copy the one-liner keeps in
 `~/.local/share/touchdesigner-linux/source`) and restarts with it, so fixes made since your
@@ -111,7 +123,7 @@ If the UI is too small (or too large), set the scaling explicitly - Wine's own
 DPI setting has no effect on TD:
 
 ```bash
-td-install --dpi 120     # 96/120/144/192, or 'auto'
+touchdesigner dpi 120     # 96/120/144/192, or 'auto'
 ```
 
 See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large).
@@ -127,7 +139,7 @@ See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large)
 - [CodeMeter dongles & network licenses](docs/codemeter.md) - use a license dongle over the LAN
 - [Drive TouchDesigner with Claude](docs/ai-agents.md) - the official MCP server on Linux
 - [Container mode (Distrobox)](docs/container.md) - run on an untouched host system
-- [Python packages via pip](docs/advanced-tools.md) - `td-install --pip install <package>`
+- [Python packages via pip](docs/advanced-tools.md) - `touchdesigner pip install <package>`
 - [Advanced tools](docs/advanced-tools.md) - toeexpand / toecollapse
 - [CI notes](docs/ci.md) - maintainer notes on the GitHub Actions setup, headless Wine gotchas
 - [Releasing](docs/release.md) - how a tag becomes a GitHub release and an AUR package
@@ -136,8 +148,8 @@ See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large)
 
 | Path | Description |
 | --- | --- |
-| `~/.local/bin/touchdesigner` | Terminal command (launch TD, open `.toe` files) |
-| `~/.local/bin/td-install` | Installer command (update, uninstall, `--diagnose`, `--dpi`, ...) |
+| `~/.local/bin/touchdesigner` | Terminal command (launch TD, open `.toe` files, update, uninstall, ...) |
+| `~/.local/bin/td-install` | The installer, run by `touchdesigner update` and the others |
 | `~/.local/bin/launch-touchdesigner.sh` | Launcher script |
 | `~/.local/share/touchdesigner-linux/` | Base directory (runner, prefix, assets) |
 | `~/.local/share/touchdesigner-linux/source/` | Installer checkout that `td-install` runs |

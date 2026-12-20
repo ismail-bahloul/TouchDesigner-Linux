@@ -13,7 +13,7 @@ Based on extensive testing and source code analysis, this is the optimal configu
 | **Winetricks** | corefonts, vcrun2019, vcrun2022 | Missing fonts and MSVC runtimes |
 | **IDS patch** | Required | Zero AddressOfEntryPoint in 4 IDS DLLs |
 | **Font fix** | `wine_ui_fixes.tox` | Corrects font rendering (auto-injected by launcher) |
-| **DPI** | LogPixels auto-detect (`td-install --dpi`) | Readability on HiDPI displays |
+| **DPI** | LogPixels auto-detect (`touchdesigner dpi`) | Readability on HiDPI displays |
 | **KMP_AFFINITY** | `disabled` | Fixes torch import (Intel OpenMP + Wine) |
 | **PYTHONPATH** | Set automatically | Makes pip packages visible to TD |
 
@@ -130,7 +130,7 @@ option, so this is for the curl installer.
   `umu-run`, so `--pip`, `--dpi`, `--codemeter` and the `.toe` font patching keep working
   unchanged.
 - `.runner` (which runner this install uses), `proton11.env` (managed, rewritten by
-  `td-install --update`) and `proton11.user.env` (yours, never overwritten: put `PROTON_LOG=1`
+  `touchdesigner update`) and `proton11.user.env` (yours, never overwritten: put `PROTON_LOG=1`
   and the like there). The launcher reads them.
 
 ### What was verified
@@ -146,13 +146,13 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | NDI Out to NDI In, Spout Out, Python (numpy, cv2, requests, HTTPS) | |
 | Video Device In: deactivating the TOP, reactivating it, changing the format | the camera is released each time: 6 of 6 reactivations and 8 of 8 format changes gave an image. Stock Wine gave 1 of 6 reactivations, and its format-change test never finished (`Device or resource busy`, issue #35) |
 | Font fix (`wine_ui_fixes.tox`) | still needed, the launcher injects it as usual |
-| NVIDIA Flex TOP / Flex Solver COMP | checked 2026-12-06 on that install after `td-install --update`, driver 620.85.02. The Flex snippet's particles fall and settle like on Windows (same GPU, positions within 2 %). Needs the patched DXVK, dxvk-nvapi and Wine set: stock, Flex crashes at init |
+| NVIDIA Flex TOP / Flex Solver COMP | checked 2026-12-06 on that install after `touchdesigner update`, driver 620.85.02. The Flex snippet's particles fall and settle like on Windows (same GPU, positions within 2 %). Needs the patched DXVK, dxvk-nvapi and Wine set: stock, Flex crashes at init |
 | NVIDIA Flow TOP | same check. The 5 examples of the Flow snippet render, no error. Same set: stock, TouchDesigner dies as soon as Flow runs |
 | Web Render TOP | checked 2026-12-07 (TD 2025.33230 and 2025.33500): a local page, an https page and a WebGL demo render. **Use Shared Texture** works too since 1.10.4 (two more DXVK fixes in the same set, see `patches/README.md`); before, it gave a black image |
 | Engine COMP | checked 2026-12-20 (TD 2025.33230): `TouchEngine.exe` loads a small `.tox`, a TOP goes in and comes back with the right colors, TOP and CHOP outputs follow live at about 60 fps, and Reload works. Larger components not tried |
 | Projects stored outside `$HOME` | tried with `/var/tmp`. If TouchDesigner cannot see files on another mount, add `export PRESSURE_VESSEL_FILESYSTEMS_RW=/your/path` to `proton11.user.env` (not tried) |
 
-Existing installs get the NVENC fix and the patched set with `td-install --update`.
+Existing installs get the NVENC fix and the patched set with `touchdesigner update`.
 
 On the **AMD iGPU** of the same laptop (Radeon Vega, RADV, Mesa 26.3.2), with the NVIDIA card hidden
 from the session, 2026-12-20, TD 2025.33230:
@@ -182,7 +182,7 @@ Intel GPUs and discrete AMD cards were not tried. Reports are welcome.
   check. A first launch, or a project that is not patched yet, costs more.
 - **A runner cannot be switched on an existing install.** `td-install` refuses, because a Wine 9
   prefix upgraded in place by Proton 11 (or the reverse) breaks in ways that are hard to debug.
-  Run `td-install --uninstall` first (this also removes the TouchDesigner license activation),
+  Run `touchdesigner uninstall` first (this also removes the TouchDesigner license activation),
   or install into another directory: `TD_BASE_DIR=~/td-proton td-install --runner proton11`.
 - **The license is tied to the prefix.** A new prefix has a new Wine machine id, so TouchDesigner
   asks for a key again, the same as after any reinstall (issue #26).
@@ -190,7 +190,7 @@ Intel GPUs and discrete AMD cards were not tried. Reports are welcome.
   [`patches/README.md`](../patches/README.md) for why and how to rebuild it. The fork has not
   had a release since 2026-09-13; once the DWrite fix reaches upstream GE-Proton, that is the
   better target.
-- `td-install --codemeter` has not been tried on this runner yet. The CodeMeter service itself
+- `touchdesigner codemeter` has not been tried on this runner yet. The CodeMeter service itself
   starts on it (issue #31).
 
 ## Soda build recipe (the "secret sauce")

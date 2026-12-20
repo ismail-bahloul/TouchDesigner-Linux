@@ -150,6 +150,17 @@ WINE_PREFIX="${{TD_BASE_DIR%/}}/prefix"
 # Runner kind written by td-install: "soda" (default) or "proton11" (--runner proton11)
 RUNNER_KIND="soda"
 [ -f "${{TD_BASE_DIR%/}}/.runner" ] && RUNNER_KIND="$(cat "${{TD_BASE_DIR%/}}/.runner" 2>/dev/null)"
+# ── Commands: `touchdesigner update`, `touchdesigner pip ...` run the installer ──
+case "$1" in
+  install|update|uninstall|doctor|dpi|pip|codemeter)
+    for TD_INSTALL in "$HOME/.local/bin/td-install" "$(command -v td-install 2>/dev/null)" "${{TD_BASE_DIR%/}}/source/td-install"; do
+        [ -n "$TD_INSTALL" ] && [ -x "$TD_INSTALL" ] && TD_PROG="touchdesigner" exec "$TD_INSTALL" "$@"
+    done
+    echo "touchdesigner: '$1' needs td-install, which was not found." >&2
+    echo "Reinstall with: curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash" >&2
+    exit 1
+    ;;
+esac
 # ── CLI: flags are parsed before anything else; -h/-v/--list answer
 # without launching TD, unknown flags are rejected instead of being
 # treated as a .toe path ──
@@ -162,9 +173,19 @@ while true; do
       -h|--help)
         cat <<'HELP'
 Usage: touchdesigner [options] [project.toe]
+       touchdesigner <command> [...]
 
 Launch TouchDesigner (Wine). Works from the host and from inside the
 'touchdesigner-linux' distrobox container.
+
+Commands:
+  install           Install a TouchDesigner version (-v <version>)
+  update            Update the installer, the launcher and the fixes
+  uninstall         Remove a version, or everything
+  doctor            Check the system and the install
+  dpi [value]       UI scaling: 96, 120, 144, 192 or 'auto'
+  pip <args>        pip for TouchDesigner's Python (pip install numpy)
+  codemeter <args>  License dongles and network licenses
 
 Options:
   -h, --help        Show this help and exit
@@ -177,9 +198,6 @@ Options:
 
 Environment:
   TD_DPI=<value>    UI scaling override: 96, 120, 144, 192 or 'auto'
-
-Run 'td-install --dpi' to change the persistent scaling, or
-'td-install --diagnose' for a full system health check.
 HELP
         exit 0
         ;;
@@ -251,7 +269,7 @@ notify_warn() {{
 # runner/bin/wine64 is a relay to umu-run, so the rest of this script is unchanged.
 if [ "$RUNNER_KIND" = "proton11" ]; then
     if ! command -v umu-run >/dev/null 2>&1; then
-        notify_fail "umu-run not found. The Proton runner needs umu-launcher (run 'td-install --diagnose')."
+        notify_fail "umu-run not found. The Proton runner needs umu-launcher (run 'touchdesigner doctor')."
         exit 1
     fi
     export PROTONPATH="$RUNNER_DIR"
@@ -516,7 +534,7 @@ fi
 # TouchDesigner ignores the DPI reported by Wine (setting it via winecfg or
 # winetricks has no effect) and only reads LogPixels at startup, so the launcher
 # writes it directly into the prefix. Precedence: TD_DPI env > value pinned by
-# 'td-install --dpi' > auto-detect on first launch.
+# 'touchdesigner dpi' > auto-detect on first launch.
 DPI_PIN="$WINE_PREFIX/.td_dpi"
 DPI_SRC=""
 if [ -n "${{TD_DPI:-}}" ]; then
@@ -524,7 +542,7 @@ LOGPX="${{TD_DPI}}"
 DPI_SRC="from TD_DPI"
 elif [ -f "$DPI_PIN" ]; then
 LOGPX=$(cat "$DPI_PIN" 2>/dev/null)
-DPI_SRC="pinned by td-install --dpi"
+DPI_SRC="pinned by touchdesigner dpi"
 elif [ "$FIRST_LAUNCH" = true ]; then
 XFT_DPI=$(xrdb -query 2>/dev/null | grep "^Xft.dpi" | awk '{{print $2}}' | head -1)
 if [ -z "$XFT_DPI" ]; then
@@ -552,7 +570,7 @@ WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" reg add \
     /v LogPixels /t REG_DWORD /d "$LOGPX" /f >/dev/null 2>&1 || true
 log "UI scaling: LogPixels=$LOGPX ($DPI_SRC)"
 if [ "$FIRST_LAUNCH" = true ] && [ -z "${{TD_DPI:-}}" ] && [ ! -f "$DPI_PIN" ]; then
-    echo "  UI scaling is $LOGPX ($DPI_SRC). Change it with: td-install --dpi <96|120|144|192>"
+    echo "  UI scaling is $LOGPX ($DPI_SRC). Change it with: touchdesigner dpi <96|120|144|192>"
 fi
 fi
 

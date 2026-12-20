@@ -14,7 +14,7 @@ Under Wine, everything except raw USB access is plain user-space network I/O,
 so the client/server side works. The main gotcha is that Wine does not
 auto-start Windows services, so ``CodeMeter.exe`` must be launched manually.
 
-This module provides the ``td-install --codemeter`` command:
+This module provides the ``touchdesigner codemeter`` command:
 
 - detect the runtime inside the Wine prefix
 - install the runtime without msiexec (``install <path>``: native
@@ -206,7 +206,7 @@ def install_runtime(installer_path: str) -> bool:
 
     info("Starting the runtime...")
     if start_runtime():
-        info("Next: td-install --codemeter add-server <license-server-ip>")
+        info("Next: touchdesigner codemeter add-server <license-server-ip>")
     else:
         warning(
             "Runtime installed but did not stay up - under Wine 9.0 the"
@@ -725,17 +725,17 @@ def status() -> int:
     print()
     info("Next steps:")
     if not is_running():
-        info("  Start the runtime:   td-install --codemeter start")
+        info("  Start the runtime:   touchdesigner codemeter start")
         info("    (if it fails to stay up, see docs/codemeter.md: the")
         info("     CodeMeter service currently does not start under Wine)")
-    info("  Add a license server: td-install --codemeter add-server <ip>")
+    info("  Add a license server: touchdesigner codemeter add-server <ip>")
     info("  Manage via WebAdmin:  http://127.0.0.1:22350 (once running)")
     print()
     return 0
 
 
 def run_codemeter(args: list[str]) -> int:
-    """Entry point for ``td-install --codemeter [command]``."""
+    """Entry point for ``touchdesigner codemeter [command]``."""
     command = args[0] if args else "status"
 
     if command in ("status", "info", "check"):
@@ -765,19 +765,19 @@ def run_codemeter(args: list[str]) -> int:
     if command in ("start", "run"):
         if not find_runtime_exe():
             error("CodeMeter runtime not found in the Wine prefix.")
-            error("See: td-install --codemeter status")
+            error("See: touchdesigner codemeter status")
             return 1
         return 0 if start_runtime() else 1
 
     if command == "add-server":
         if len(args) < 2:
-            error("Usage: td-install --codemeter add-server <ip-or-hostname>")
+            error("Usage: touchdesigner codemeter add-server <ip-or-hostname>")
             return 1
         return 0 if add_server(args[1]) else 1
 
     if command == "remove-server":
         if len(args) < 2:
-            error("Usage: td-install --codemeter remove-server <ip-or-hostname>")
+            error("Usage: touchdesigner codemeter remove-server <ip-or-hostname>")
             return 1
         return 0 if remove_server(args[1]) else 1
 

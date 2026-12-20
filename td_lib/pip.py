@@ -6,10 +6,10 @@ TD's Python environment without manually juggling Wine paths.
 
 Usage::
 
-    td-install --pip install numpy
-    td-install --pip install torch --index-url https://download.pytorch.org/whl/cpu
-    td-install --pip list
-    td-install --pip uninstall <package>
+    touchdesigner pip install numpy
+    touchdesigner pip install torch --index-url https://download.pytorch.org/whl/cpu
+    touchdesigner pip list
+    touchdesigner pip uninstall <package>
 """
 
 import os

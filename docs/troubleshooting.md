@@ -12,7 +12,7 @@ Non-blocking fallback. UI and projects still work. The launcher auto-patches `.t
 
 Reported with AUR updates (`paru -Syu` / `yay -Syu`): after updating the package, TouchDesigner showed a new System Code and asked for re-activation (consuming another activation).
 
-**v1.7.0 hardens the launcher against this:** the package ProgramData refresh no longer touches `ProgramData/Derivative/` (your activated `ins*.dat`), and the license is backed up before wineboot/updates and restored after. If you were affected, update to v1.7.0+ and the license files survive updates; if you still see a System Code change, please open an issue with `td-install --diagnose` output.
+**v1.7.0 hardens the launcher against this:** the package ProgramData refresh no longer touches `ProgramData/Derivative/` (your activated `ins*.dat`), and the license is backed up before wineboot/updates and restored after. If you were affected, update to v1.7.0+ and the license files survive updates; if you still see a System Code change, please open an issue with `touchdesigner doctor` output.
 
 If you already lost an activation this way, contact `licensing@derivative.ca` with your license ID; they can recover stuck activations.
 
@@ -43,15 +43,15 @@ support is incomplete, and `Automatic`/`Bitmap` can render blank.
 
 The UI is tiny after a fresh install. Changing the DPI in `winecfg`, `winetricks` or the Wine registry has **no effect**: TouchDesigner ignores the DPI Wine reports and only reads `LogPixels` at startup, so the value must be written into the prefix directly.
 
-Set it with `td-install --dpi` (persistent - remembered across launches and updates):
+Set it with `touchdesigner dpi` (persistent - remembered across launches and updates):
 
 ```bash
-td-install --dpi 120     # 125% (most common on HiDPI laptops)
-td-install --dpi 144     # 150%
-td-install --dpi 192     # 200%
-td-install --dpi 96      # 100% (reset to default)
-td-install --dpi auto    # re-detect from the display
-td-install --dpi         # show the current value
+touchdesigner dpi 120     # 125% (most common on HiDPI laptops)
+touchdesigner dpi 144     # 150%
+touchdesigner dpi 192     # 200%
+touchdesigner dpi 96      # 100% (reset to default)
+touchdesigner dpi auto    # re-detect from the display
+touchdesigner dpi         # show the current value
 ```
 
 Values are LogPixels: `96` = 100%, `120` = 125%, `144` = 150%, `192` = 200%. Relaunch TouchDesigner for the change to take effect.
@@ -82,15 +82,15 @@ Backups are automatically cleaned up after 30 days. You can also delete `~/.loca
 
 ## NVIDIA hybrid laptop uses wrong GPU
 
-NVIDIA is auto-detected on hybrid systems: the launcher runs `nvidia-smi` and exposes the Optimus offload variables itself, so no manual setting is needed when the driver works. If your dGPU is picked up but shouldn't be (or isn't, despite a working driver), run `td-install --diagnose`. Note that the launcher script is regenerated on `td-install --update`, so edits to it do not survive updates.
+NVIDIA is auto-detected on hybrid systems: the launcher runs `nvidia-smi` and exposes the Optimus offload variables itself, so no manual setting is needed when the driver works. If your dGPU is picked up but shouldn't be (or isn't, despite a working driver), run `touchdesigner doctor`. Note that the launcher script is regenerated on `touchdesigner update`, so edits to it do not survive updates.
 
 ## Python packages fail to install or import (pip)
 
 TouchDesigner ships with its own embedded Python and pip. Use the `--pip` command to install packages:
 
 ```bash
-td-install --pip install numpy
-td-install --pip list
+touchdesigner pip install numpy
+touchdesigner pip list
 ```
 
 If `--pip` is not available, run pip manually:
@@ -119,12 +119,12 @@ Error loading "...torch\\lib\\c10.dll" or one of its dependencies.
 **Fix:** Set `KMP_AFFINITY=disabled` to disable Intel OpenMP thread affinity:
 ```bash
 export KMP_AFFINITY=disabled
-td-install --pip install torch --index-url https://download.pytorch.org/whl/cpu
+touchdesigner pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
 This environment variable is already set automatically:
 - In the **launcher** (`launch-touchdesigner.sh`) - torch works in TOP Scripts out of the box
-- In **`td-install --pip`** - pip installs and `--pip run` commands work automatically
+- In **`touchdesigner pip`** - pip installs and `--pip run` commands work automatically
 
 **Works with:** PyTorch CPU-only (tested 2.13.0+cpu under Wine TkG)
 **CUDA support:** Not yet tested

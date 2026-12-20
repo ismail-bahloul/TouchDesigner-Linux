@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **One command for everything: `touchdesigner`.** `touchdesigner install`, `update`,
+  `uninstall`, `doctor`, `dpi`, `pip` and `codemeter` now work, next to `touchdesigner` and
+  `touchdesigner project.toe`. `td-install` and its options still work. On an existing install,
+  run `td-install --update` once to get it.
+
 ## [1.10.11] - 2026-12-20
 
 ### Added
