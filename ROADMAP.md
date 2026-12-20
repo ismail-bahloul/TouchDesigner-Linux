@@ -5,6 +5,18 @@ This is a living document - priorities may shift based on feedback and contribut
 
 ---
 
+## Goal: v2.0
+
+Everything in TouchDesigner works on Linux, on Proton with our fixes. In order:
+
+1. The patched set on every GPU, not only NVIDIA.
+2. Reports from Intel and discrete AMD machines.
+3. `proton11` tested on Ubuntu and openSUSE.
+4. `proton11` is the default for new installs. Existing Soda installs stay on Soda.
+5. The AUR package gets it too.
+
+---
+
 ## High Priority
 
 ### 1. Multiple Wine runners (Wine-GE / Proton)
@@ -24,7 +36,7 @@ Currently locked to **Soda Wine 9.0-1** - still the recommended default. See [`d
 
 **Spout2PW:** Bridges Spout2 video from Windows apps under Proton to PipeWire on Linux. Useful for OBS capture. AUR package: `spout2pw-bin`. Worth documenting or integrating when Spout output is needed.
 
-**Shipped (v1.9.0, experimental): `td-install --runner proton11`.** `DAW-GE-Proton11-6c` through umu-launcher, opt-in, Soda stays the default. It is the runner where the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video), Video Stream In/Out and the CodeMeter service work, and where Video Device In releases the camera. That took three small patches to Wine-side bridges (nvcuda, NVENC, qcap, in `patches/`). NVIDIA Flex and Flow work there too, with patched DXVK, dxvk-nvapi and Wine builds (unreleased, see #24). Still failing there: Web Render. Launches are slower (each Wine call goes through umu's container, about 3 s). **Making it the default** needs: more machines tested (AMD/Intel only, X11, other distros), the DWrite fix in upstream GE-Proton instead of a single-maintainer fork, and a decision on the launch time. A newer Wine would also unlock **DXVK 3.x** (it crashed the Syphon/Spout Out TOP under Wine 9.0, but Spout Out works on the 6c). See `docs/runners.md`.
+**Shipped (v1.9.0, experimental): `td-install --runner proton11`.** `DAW-GE-Proton11-6c` through umu-launcher, opt-in, Soda stays the default. It is the runner where the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video), Video Stream In/Out and the CodeMeter service work, and where Video Device In releases the camera. That took three small patches to Wine-side bridges (nvcuda, NVENC, qcap, in `patches/`). NVIDIA Flex and Flow work there too, with patched DXVK, dxvk-nvapi and Wine builds (see #24). Web Render and the Engine COMP work too, on NVIDIA and on an AMD iGPU (tested 2026-12). Launches are slower (each Wine call goes through umu's container, about 3 s). **Making it the default** needs: more machines tested (Intel, discrete AMD, X11, other distros), the DWrite fix in upstream GE-Proton instead of a single-maintainer fork, and a decision on the launch time. A newer Wine would also unlock **DXVK 3.x** (it crashed the Syphon/Spout Out TOP under Wine 9.0, but Spout Out works on the 6c). See `docs/runners.md`.
 
 ### 2. Diagnostic / Health check (`--diagnose`)
 

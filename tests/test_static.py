@@ -3710,7 +3710,7 @@ def test_proton11_runner():
         check("qcap archive sha256 is pinned", bool(hexre.match(runner.QCAP_PATCHED_SHA256)))
         check("qcap file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._QCAP_FILES))
 
-        # ── patched keyed mutex set (Flex / Flow): DXVK, dxvk-nvapi and two Wine libraries ──
+        # ── patched keyed mutex set (D3D11 / Vulkan sharing): DXVK, dxvk-nvapi and two Wine libraries ──
         km_dests = {m: os.path.join(wine.RUNNER_DIR, rel) for m, rel, _ in runner._KEYEDMUTEX_FILES}
         km_new = {m: b"patched " + m.encode() for m in km_dests}
         for dest in km_dests.values():
@@ -3748,8 +3748,26 @@ def test_proton11_runner():
         check("keyed mutex file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._KEYEDMUTEX_FILES))
         import inspect
 
-        km_src = inspect.getsource(runner.install_nvidia_extras) + inspect.getsource(runner.update_proton_runner)
-        check("keyed mutex set is installed on install and on update", km_src.count("install_patched_keyedmutex()") == 2)
+        km_install = inspect.getsource(runner.download_proton11_runner)
+        check("keyed mutex set is installed with the runner, on every GPU", "install_patched_keyedmutex()" in km_install)
+        steps = ("write_relay_scripts", "install_patched_qcap", "install_patched_keyedmutex",
+                 "install_patched_nvcuda", "install_patched_nvenc", "nvidia_driver_works")
+        saved_steps = {s: getattr(runner, s) for s in steps}
+        try:
+            for gpu in (False, True):
+                calls: list[str] = []
+                for s in steps[:-1]:
+                    setattr(runner, s, lambda s=s: calls.append(s))
+                runner.nvidia_driver_works = lambda gpu=gpu: gpu
+                with contextlib.redirect_stdout(io.StringIO()):
+                    runner.update_proton_runner()
+                name = "NVIDIA" if gpu else "no NVIDIA"
+                check(f"--update installs the keyed mutex set ({name})", calls.count("install_patched_keyedmutex") == 1)
+                check(f"--update installs nvcuda / nvenc only with NVIDIA ({name})",
+                      ("install_patched_nvcuda" in calls, "install_patched_nvenc" in calls) == (gpu, gpu))
+        finally:
+            for s, f in saved_steps.items():
+                setattr(runner, s, f)
 
         # ── nvidia_driver_works(): the exit code alone proves nothing ──
         saved_path = os.environ["PATH"]

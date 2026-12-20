@@ -13,7 +13,7 @@
 | Virtual webcam (SpoutCam) | ❌ | Windows virtual cameras like SpoutCam are not exposed to the embedded Chromium that browser-based plugins (e.g. MediaPipe) use to grab video, so they never show up in the camera list. Wine has no equivalent for a DirectShow virtual-camera filter. Workaround: a Linux virtual camera (NDI out of TD into a native receiver writing to `v4l2loopback`) |
 | NVIDIA TOPs (Background, Denoise, Upscaler, RTX Video) | ⚠️ | ❌ on the default Soda runner: CUDA/TensorRT fail to initialise. ✅ with the experimental `--runner proton11` (patched nvcuda + NVIDIA Video Effects SDK), see [docs/runners.md](runners.md#experimental-td-install---runner-proton11) |
 | NVIDIA Flow / Flex TOPs | ⚠️ | ❌ on the default Soda runner. ✅ with the experimental `--runner proton11` on an NVIDIA GPU: it installs patched DXVK, dxvk-nvapi and Wine builds for the D3D11 / Vulkan sharing both use, see [docs/runners.md](runners.md#experimental-td-install---runner-proton11) |
-| Engine COMP | ⚠️ | ❌ on the default Soda runner: the background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process. ✅ on `--runner proton11` (TOP and CHOP data come back live), see [docs/runners.md](runners.md#experimental-td-install---runner-proton11) |
+| Engine COMP | ⚠️ | ❌ on the default Soda runner: the background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process. ✅ on `--runner proton11` (TOP and CHOP data come back live), on NVIDIA and AMD, see [docs/runners.md](runners.md#experimental-td-install---runner-proton11) |
 | Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on `--runner proton11` (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
 | Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on `--runner proton11` |
 | WebRender TOP | ⚠️ | ❌ on the default Soda runner: web pages do not render (no errors thrown). ✅ on `--runner proton11` (pages, https, WebGL), with **Use Shared Texture** on or off |
@@ -26,7 +26,7 @@
 
 ## Notes
 
-- NVIDIA GPUs are highly recommended.
+- NVIDIA GPUs are highly recommended. An AMD iGPU was tested with `--runner proton11`, see [docs/runners.md](runners.md#what-was-verified).
 - Wayland is strongly recommended (X11 may cause launch issues or black screen)
 - The launcher disables native Wayland for Wine (avoids GLXMakeCurrent timing bugs on KDE Plasma 6). TouchDesigner runs through XWayland, which is transparent on modern Wayland desktops. This is a temporary workaround until Wine has reliable native Wayland support.
 - Performance may vary depending on hardware and driver setup.
