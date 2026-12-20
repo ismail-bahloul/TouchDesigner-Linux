@@ -113,7 +113,7 @@ def detect_logical_dpi() -> int | None:
 
 
 def pinned_dpi() -> int | None:
-    """Return the DPI recorded by ``td-install --dpi``, or None if unset."""
+    """Return the DPI recorded by ``touchdesigner dpi``, or None if unset."""
     try:
         with open(DPI_PIN_PATH) as f:
             return int(f.read().strip())
@@ -181,7 +181,7 @@ def write_logpixels(dpi: int) -> bool:
 
 
 def run_dpi(arg: str) -> int:
-    """Handle ``td-install --dpi [value]``.
+    """Handle ``touchdesigner dpi [value]``.
 
     - no value / ``show``: print the DPI currently in effect
     - ``auto``: re-detect from the display (and stop pinning a value)
@@ -202,7 +202,7 @@ def run_dpi(arg: str) -> int:
             )
             return 0
         print(f"UI scaling: LogPixels={current} ({source})")
-        print("Change it with: td-install --dpi <96|120|144|192|auto>")
+        print("Change it with: touchdesigner dpi <96|120|144|192|auto>")
         return 0
 
     if value == "auto":

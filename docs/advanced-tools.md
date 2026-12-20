@@ -2,14 +2,14 @@
 
 ## Installing Python packages (`pip`)
 
-TouchDesigner ships its own embedded Python. `td-install --pip` wraps
+TouchDesigner ships its own embedded Python. `touchdesigner pip` wraps
 `wine64 python.exe -m pip install` with the right Wine environment:
 
 ```bash
-td-install --pip install numpy
-td-install --pip install torch --index-url https://download.pytorch.org/whl/cpu
-td-install --pip list
-td-install --pip uninstall <package>
+touchdesigner pip install numpy
+touchdesigner pip install torch --index-url https://download.pytorch.org/whl/cpu
+touchdesigner pip list
+touchdesigner pip uninstall <package>
 ```
 
 > **torch note:** the KMP affinity fix is auto-set by the launcher, so CPU-only
@@ -23,8 +23,8 @@ TouchDesigner ignores the DPI that Wine reports, so `winecfg` and `winetricks`
 cannot fix a too-small (or too-large) UI. Set it directly:
 
 ```bash
-td-install --dpi 120     # 96/120/144/192, or 'auto'
-td-install --dpi         # show the current value
+touchdesigner dpi 120     # 96/120/144/192, or 'auto'
+touchdesigner dpi         # show the current value
 ```
 
 The choice is stored in `prefix/.td_dpi` and reapplied by the launcher on every
