@@ -125,6 +125,7 @@ See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large)
 - [Wine runners comparison](docs/runners.md) - tested runners, source analysis, compatibility
 - [Troubleshooting](docs/troubleshooting.md) - common issues and fixes
 - [CodeMeter dongles & network licenses](docs/codemeter.md) - use a license dongle over the LAN
+- [Drive TouchDesigner with Claude](docs/ai-agents.md) - the official MCP server on Linux
 - [Container mode (Distrobox)](docs/container.md) - run on an untouched host system
 - [Python packages via pip](docs/advanced-tools.md) - `td-install --pip install <package>`
 - [Advanced tools](docs/advanced-tools.md) - toeexpand / toecollapse
