@@ -67,7 +67,11 @@ is nothing new.
   could not be published without a tag; shipping a new version is simpler and
   keeps `pkgver` == tag.
 - **TouchDesigner itself changed** - nothing to do: the weekly `bump-td`
-  workflow updates `_td_ver`, increments `pkgrel`, and pushes to the AUR.
+  workflow updates `_td_ver`, increments `pkgrel`, checks that the package
+  builds, and pushes to the AUR.
+- **Soda, DXVK or winetricks changed** - update the version and the hash in both
+  `td_lib/wine.py` and `dist/arch/PKGBUILD`, then regenerate `.SRCINFO`. The test
+  suite fails if they differ.
 
 ## Fixing a release
 

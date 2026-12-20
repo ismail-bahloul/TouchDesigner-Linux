@@ -15,15 +15,18 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  bump:
+  detect:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+      version: ${{ steps.bump.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Detect and bump pinned TouchDesigner
+      - name: Detect a new TouchDesigner
         id: bump
         run: python3 .github/scripts/bump_td.py
 
@@ -31,13 +34,54 @@ jobs:
         if: steps.bump.outputs.changed == 'true'
         run: python3 tests/test_static.py
 
+  # Nothing is published unless the package really builds with the new
+  # installer: 2025.33500 changed its format and broke the AUR package (#44).
+  build:
+    name: Build the AUR package
+    needs: detect
+    if: needs.detect.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install git and python
+        run: pacman -Syu --noconfirm --needed git python >/dev/null
+      - uses: actions/checkout@v4
+      - name: Apply the bump
+        env:
+          BUMP_TD_VERSION: ${{ needs.detect.outputs.version }}
+        run: python3 .github/scripts/bump_td.py
+      - name: Build
+        run: .github/scripts/build_aur.sh
+
+  publish:
+    needs: [detect, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The branch tip, not the commit that started the run: the build takes a
+      # while and the push below must be a fast-forward.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Apply the bump
+        id: bump
+        env:
+          BUMP_TD_VERSION: ${{ needs.detect.outputs.version }}
+        run: python3 .github/scripts/bump_td.py
+
       - name: Commit and push to GitHub
         if: steps.bump.outputs.changed == 'true'
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dist/arch/PKGBUILD dist/arch/.SRCINFO td_lib/touchdesigner.py
-          git commit -m "chore: bump TouchDesigner to ${{ steps.bump.outputs.version }}"
+          git commit -m "chore: bump TouchDesigner to ${VERSION}"
           git push
 
       - name: Push to AUR
