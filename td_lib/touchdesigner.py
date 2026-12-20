@@ -293,6 +293,11 @@ def select_version_interactive(versions: list[str]) -> str | None:
 # ── Download ─────────────────────────────────────────────────────────────────
 
 
+def installer_download_path(version: str) -> str:
+    """Where ``download_touchdesigner`` puts the installer of ``version``."""
+    return os.path.join(DOWNLOAD_DIR, f"TouchDesigner.{version}.exe")
+
+
 def download_touchdesigner(
     version: str, installer_path: str | None = None
 ) -> str | None:
@@ -316,7 +321,7 @@ def download_touchdesigner(
     # Download
     url = f"https://download.derivative.ca/TouchDesigner.{version}.exe"
     filename = os.path.basename(url)
-    dest = os.path.join(DOWNLOAD_DIR, filename)
+    dest = installer_download_path(version)
 
     ensure_dir(DOWNLOAD_DIR)
 

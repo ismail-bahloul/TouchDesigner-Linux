@@ -129,11 +129,15 @@ def run_install(args):
         download_touchdesigner,
         fetch_available_versions,
         install_touchdesigner,
+        installer_download_path,
         select_version_interactive,
     )
 
     td_exe_path = None
     td_version = None
+    # Only an installer this run downloads is deleted at the end: a file the user
+    # passed, picked, or already had in the download folder is theirs.
+    downloaded = False
 
     if args.dry_run:
         td_exe_path = "/dry-run/placeholder.exe"
@@ -150,6 +154,7 @@ def run_install(args):
                 raise SystemExit(1)
             td_version = args.td_version if args.td_version != "latest" else versions[0]
             info(f"Non-interactive mode: selected version {td_version}")
+            downloaded = not os.path.isfile(installer_download_path(td_version))
             td_exe_path = download_touchdesigner(td_version)
         else:
             try:
@@ -174,6 +179,7 @@ def run_install(args):
                         td_exe_path = download_touchdesigner("", installer_path=path)
             else:
                 td_version = selected
+                downloaded = not os.path.isfile(installer_download_path(td_version))
                 td_exe_path = download_touchdesigner(td_version)
 
     # Step 6: Install TouchDesigner
@@ -231,13 +237,14 @@ def run_install(args):
     print()
 
     # Step 10: Cleanup
-    from .touchdesigner import DOWNLOAD_DIR
     from .utils import safe_rm
 
-    if td_exe_path and not args.dry_run:
-        if os.path.isfile(td_exe_path) and DOWNLOAD_DIR in os.path.dirname(td_exe_path):
+    if td_exe_path and not args.dry_run and os.path.isfile(td_exe_path):
+        if downloaded:
             safe_rm(td_exe_path)
             info("Downloaded installer removed (freed ~2 GB)")
+        else:
+            info(f"Installer kept: {td_exe_path}")
 
     print()
     print_hr()
