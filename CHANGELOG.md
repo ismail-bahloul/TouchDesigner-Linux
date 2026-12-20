@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.11] - 2026-12-20
+
 ### Added
 
 - **Docs: drive TouchDesigner with Claude**, using Derivative's official MCP server.
