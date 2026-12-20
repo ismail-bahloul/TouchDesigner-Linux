@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.10.10] - 2026-12-20
+
 ### Fixed
 
 - **AUR: your Wine prefix is no longer reset at every launch.** The launcher looked for
