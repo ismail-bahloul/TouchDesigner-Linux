@@ -27,6 +27,8 @@ All notable changes to this project are documented here.
 - **Proton could not start on Ubuntu 24.04** and the distros based on it
   (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its
   own `umu-run`.
+- **The install could wait forever at "Installing TouchDesigner..."** on Proton when a Wine process
+  stayed behind after the installer. It's rare, seen once in our tests.
 - **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.

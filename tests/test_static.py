@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -3478,6 +3479,30 @@ def test_proton11_runner():
                   not any(n.endswith((".new", ".old")) or n == "proton-runner.tar.gz" for n in os.listdir(tmp)))
             downloads.clear()
             check("Proton already installed: no download", quiet(runner.install_proton_build) is True and not downloads)
+
+            # Wine processes that outlive their wineserver (umu would wait for them forever)
+            def fake_wine(name, prefix):
+                exe = os.path.join(tmp, name)
+                if not os.path.exists(exe):
+                    shutil.copy(shutil.which("sleep"), exe)
+                return subprocess.Popen([exe, "30"], env={**os.environ, "WINEPREFIX": prefix})
+
+            pfx = wine.WINE_PREFIX + "/pfx/"
+            server, device = fake_wine("wineserver", pfx), fake_wine("winedevice.exe", pfx)
+            umu, other = fake_wine("umu-run", wine.WINE_PREFIX), fake_wine("other.exe", tmp + "/elsewhere/pfx/")
+            try:
+                with runner.end_leftover_wine(every=0.2):
+                    time.sleep(1)
+                    check("leftover Wine: nothing is killed while wineserver runs", device.poll() is None)
+                    server.kill()
+                    server.wait()
+                    device.wait(timeout=5)
+                check("leftover Wine: only the prefix's Wine processes are killed",
+                      device.returncode == -9 and umu.poll() is None and other.poll() is None)
+            finally:
+                for proc in (server, device, umu, other):
+                    proc.kill()
+                    proc.wait()
 
             # Portable umu-launcher
             runner.find_umu = saved_dl[4]
