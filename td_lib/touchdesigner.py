@@ -379,7 +379,6 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
     the files in ``install_dir``, plus the installer's registry keys and shortcuts
     inside the prefix. Takes a few minutes.
     """
-    from .runner import end_leftover_wine
     from .wine import _wine_env
 
     wine = _wine_env()
@@ -392,7 +391,7 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
     win_dir = "C:\\Program Files\\" + os.path.basename(install_dir)
     info("This installer is too new for innoextract: running it silently in Wine instead")
     info("This takes a few minutes, with no window")
-    with _keep_derivative_license(), end_leftover_wine():
+    with _keep_derivative_license():
         result = _run_with_progress(
             [wine["wine64"], setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
              "/SP-", f"/DIR={win_dir}"],

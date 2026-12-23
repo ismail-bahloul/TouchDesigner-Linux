@@ -27,8 +27,6 @@ All notable changes to this project are documented here.
 - **Proton could not start on Ubuntu 24.04** and the distros based on it
   (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its
   own `umu-run`.
-- **The install could wait forever at "Installing TouchDesigner..."** on Proton when a Wine process
-  stayed behind after the installer. It's rare, seen once in our tests.
 - **`TD_BRANCH` was ignored** by the one-liner when the installer was already there.
 - **On recent Fedora releases the `7z` command was missing** and the install stopped. The installer now
   asks for the command itself instead of the `p7zip` package.

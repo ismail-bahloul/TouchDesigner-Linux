@@ -12,16 +12,13 @@ needs umu's container), so this module installs small relay scripts at those
 paths that forward to ``umu-run``. Nothing else has to know about Proton.
 """
 
-import contextlib
 import hashlib
 import os
 import re
 import shutil
-import signal
 import subprocess
 import tarfile
 import tempfile
-import threading
 
 from .utils import (
     TD_BASE_DIR,
@@ -360,87 +357,20 @@ def write_relay_scripts() -> None:
         f.write(_PROTON11_ENV)
 
 
-def _wine_process(pid: str) -> tuple[str, str]:
-    """(program, WINEPREFIX) of a Wine process, ("", "") for anything else."""
-    with contextlib.suppress(OSError):
-        # A process whose main thread is gone can only be read through its other threads
-        for tid in os.listdir(f"/proc/{pid}/task"):
-            task = f"/proc/{pid}/task/{tid}"
-            with contextlib.suppress(OSError):
-                # wineserver or wine64-preloader. Not winetricks: it is a bash script with the
-                # same WINEPREFIX, and downloads files while no wineserver runs
-                program = os.path.basename(os.readlink(f"{task}/exe"))
-                if not program.startswith("wine"):
-                    break
-                with open(f"{task}/environ", "rb") as f:
-                    for var in f.read().split(b"\0"):
-                        if var.startswith(b"WINEPREFIX="):
-                            return program, os.fsdecode(var[11:])
-                break
-    return "", ""
-
-
-def _leftover_wine_pids() -> list[int]:
-    """Wine processes of this prefix still alive although its wineserver is gone."""
-    from .wine import WINE_PREFIX
-
-    # Proton starts Wine with <prefix>/pfx/
-    want = os.path.join(os.path.realpath(WINE_PREFIX), "pfx")
-    pids = []
-    for pid in filter(str.isdigit, os.listdir("/proc")):
-        program, prefix = _wine_process(pid)
-        parent, name = os.path.split(prefix.rstrip("/"))
-        if name != "pfx" or os.path.join(os.path.realpath(parent), name) != want:
-            continue
-        if program == "wineserver":
-            return []
-        pids.append(int(pid))
-    return pids
-
-
-@contextlib.contextmanager
-def end_leftover_wine(every: float = 10):
-    """Within the block, kill the Wine processes that outlive their wineserver.
-
-    It is rare, but a winedevice.exe can stay behind when Wine shuts down. umu's
-    container waits for all its processes, so the command would never return.
-    """
-    done = threading.Event()
-
-    def watch():
-        before: set[int] = set()
-        while not done.wait(every):
-            now = set(_leftover_wine_pids())
-            # Seen twice in a row: a normal shutdown takes much less time
-            for pid in before & now:
-                with contextlib.suppress(OSError):
-                    os.kill(pid, signal.SIGKILL)
-            before = now
-
-    thread = threading.Thread(target=watch, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        done.set()
-        thread.join(timeout=2)
-
-
 def _relay(args: list[str], timeout: int):
     """Run ``<runner>/bin/wine64 <args>``; None if it timed out or is missing."""
     from .wine import RUNNER_DIR
 
     wine64 = os.path.join(RUNNER_DIR, "bin", "wine64")
     try:
-        with end_leftover_wine():
-            return subprocess.run(
-                [wine64] + args,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-            )
+        return subprocess.run(
+            [wine64] + args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None
 
