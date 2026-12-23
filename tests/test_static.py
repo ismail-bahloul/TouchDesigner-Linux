@@ -2469,7 +2469,7 @@ def test_ci_tests_the_proposed_code():
     wf = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
     tests = _cat(os.path.join(wf, "tests.yml"))
     check("CI checks out the triggering ref, not a clone of main",
-          "git clone" not in tests and tests.count("actions/checkout@") == 5)
+          "git clone" not in tests and tests.count("actions/checkout@") == 6)
     check("the AUR package is built in CI from the checkout", "build_aur.sh" in tests)
 
 

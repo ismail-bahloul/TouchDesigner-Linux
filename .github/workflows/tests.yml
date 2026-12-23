@@ -141,6 +141,54 @@ jobs:
             touchdesigner --version | grep "Installed TouchDesigner"
           '
 
+  # ── Real install on Fedora ──
+  # The dnf path end to end. A Fedora container on an Ubuntu kernel: SELinux is not
+  # covered. Weekly only, like the others.
+  weekly-fedora:
+    name: Weekly smoke - real Fedora install
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: fedora:latest
+      # Proton runs in its own container (bubblewrap), which Docker blocks by default
+      options: --privileged
+    steps:
+      - name: Bootstrap the container
+        run: |
+          dnf install -y -q git python3 sudo util-linux xorg-x11-server-Xvfb xorg-x11-xauth >/dev/null
+          # The runner's Ubuntu restricts user namespaces, and this container cannot
+          # add the AppArmor profile the install adds on a real Ubuntu
+          echo 0 > /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          # A normal user, like a real install
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+      - uses: actions/checkout@v4
+      - name: Give the workspace to the build user
+        run: chown -R builder "$GITHUB_WORKSPACE"
+      - name: Install TouchDesigner (dnf path, headless)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          runuser -u builder -- env HOME=/home/builder WORKSPACE="$WORKSPACE" bash -c '
+            set -o pipefail
+            cd "$WORKSPACE"
+            xvfb-run -a ./td-install --install --non-interactive 2>&1 | tee /tmp/td-install.log
+          '
+      - name: Check the install
+        run: |
+          TD_EXE=$(find /home/builder/.local/share/touchdesigner-linux/prefix \
+            -iname 'TouchDesigner.exe' | head -1)
+          if [ -z "$TD_EXE" ]; then
+            tail -40 /tmp/td-install.log
+            echo "::error::TouchDesigner.exe not found after install"
+            exit 1
+          fi
+          echo "TouchDesigner installed: $TD_EXE"
+          runuser -u builder -- env HOME=/home/builder \
+            /home/builder/.local/bin/touchdesigner doctor 2>&1 | tail -20
+
   # The package is small: build and install it on every pull request.
   aur-package:
     name: AUR package
@@ -164,8 +212,8 @@ jobs:
           - image: ubuntu:22.04
             name: Ubuntu 22.04
             manager: apt
-          - image: fedora:40
-            name: Fedora 40
+          - image: fedora:latest
+            name: Fedora
             manager: dnf
           - image: archlinux:latest
             name: Arch Linux

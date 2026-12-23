@@ -63,6 +63,14 @@ def check_packages(pkg_manager: str, packages: list[str]) -> int:
     failures = []
 
     for pkg in base:
+        # A file, whatever package has it (dnf only)
+        if pkg.startswith("/"):
+            found = subprocess.run(["dnf", "repoquery", "-q", "--whatprovides", pkg],
+                                   capture_output=True, text=True, timeout=60)
+            if not found.stdout.strip():
+                failures.append(pkg)
+            continue
+
         # 1. Name-format check (always runs, catches typos)
         if not _PKG_NAME_RE.match(pkg):
             failures.append(f"{pkg} (invalid name format)")

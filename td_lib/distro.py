@@ -207,7 +207,7 @@ DNF_PACKAGES = [
     "file",
     "cabextract",
     "unzip",
-    "p7zip",
+    "/usr/bin/7z",  # p7zip-plugins, then 7zip in newer releases (p7zip only has 7za there)
     "innoextract",
     "vulkan-loader",
     "vulkan-loader.i686",

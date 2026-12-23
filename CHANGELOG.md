@@ -30,6 +30,8 @@ All notable changes to this project are documented here.
 - **The install could wait forever at "Installing TouchDesigner..."** on Proton when a Wine process
   stayed behind after the installer. It's rare, seen once in our tests.
 - **`TD_BRANCH` was ignored** by the one-liner when the installer was already there.
+- **On recent Fedora releases the `7z` command was missing** and the install stopped. The installer now
+  asks for the command itself instead of the `p7zip` package.
 - **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.
