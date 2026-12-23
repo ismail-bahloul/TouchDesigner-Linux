@@ -360,36 +360,40 @@ def write_relay_scripts() -> None:
         f.write(_PROTON11_ENV)
 
 
-def _wineprefix_of(pid: str) -> str:
-    """The WINEPREFIX a process was started with, "" when unknown."""
-    # A process whose main thread is gone can only be read through its other threads
+def _wine_process(pid: str) -> tuple[str, str]:
+    """(program, WINEPREFIX) of a Wine process, ("", "") for anything else."""
     with contextlib.suppress(OSError):
+        # A process whose main thread is gone can only be read through its other threads
         for tid in os.listdir(f"/proc/{pid}/task"):
-            with contextlib.suppress(OSError), open(f"/proc/{pid}/task/{tid}/environ", "rb") as f:
-                for var in f.read().split(b"\0"):
-                    if var.startswith(b"WINEPREFIX="):
-                        return os.fsdecode(var[11:])
-                return ""
-    return ""
+            task = f"/proc/{pid}/task/{tid}"
+            with contextlib.suppress(OSError):
+                # wineserver or wine64-preloader. Not winetricks: it is a bash script with the
+                # same WINEPREFIX, and downloads files while no wineserver runs
+                program = os.path.basename(os.readlink(f"{task}/exe"))
+                if not program.startswith("wine"):
+                    break
+                with open(f"{task}/environ", "rb") as f:
+                    for var in f.read().split(b"\0"):
+                        if var.startswith(b"WINEPREFIX="):
+                            return program, os.fsdecode(var[11:])
+                break
+    return "", ""
 
 
 def _leftover_wine_pids() -> list[int]:
     """Wine processes of this prefix still alive although its wineserver is gone."""
     from .wine import WINE_PREFIX
 
-    # Proton starts Wine with <prefix>/pfx/; umu and its container keep <prefix>
+    # Proton starts Wine with <prefix>/pfx/
     want = os.path.join(os.path.realpath(WINE_PREFIX), "pfx")
     pids = []
     for pid in filter(str.isdigit, os.listdir("/proc")):
-        parent, name = os.path.split(_wineprefix_of(pid).rstrip("/"))
+        program, prefix = _wine_process(pid)
+        parent, name = os.path.split(prefix.rstrip("/"))
         if name != "pfx" or os.path.join(os.path.realpath(parent), name) != want:
             continue
-        try:
-            with open(f"/proc/{pid}/comm") as f:
-                if f.read().strip() == "wineserver":
-                    return []
-        except OSError:
-            continue
+        if program == "wineserver":
+            return []
         pids.append(int(pid))
     return pids
 

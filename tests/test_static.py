@@ -3489,7 +3489,10 @@ def test_proton11_runner():
 
             pfx = wine.WINE_PREFIX + "/pfx/"
             server, device = fake_wine("wineserver", pfx), fake_wine("winedevice.exe", pfx)
-            umu, other = fake_wine("umu-run", wine.WINE_PREFIX), fake_wine("other.exe", tmp + "/elsewhere/pfx/")
+            umu, other = fake_wine("wine-umu", wine.WINE_PREFIX), fake_wine("wine-other", tmp + "/elsewhere/pfx/")
+            # winetricks downloads fonts while no wineserver runs: it must survive
+            tricks = subprocess.Popen(["bash", "-c", "sleep 30; :"], env={**os.environ, "WINEPREFIX": pfx},
+                                      start_new_session=True)
             try:
                 with runner.end_leftover_wine(every=0.2):
                     time.sleep(1)
@@ -3497,9 +3500,13 @@ def test_proton11_runner():
                     server.kill()
                     server.wait()
                     device.wait(timeout=5)
+                    time.sleep(0.6)
                 check("leftover Wine: only the prefix's Wine processes are killed",
                       device.returncode == -9 and umu.poll() is None and other.poll() is None)
+                check("leftover Wine: winetricks is left alone", tricks.poll() is None)
             finally:
+                os.killpg(tricks.pid, 9)
+                tricks.wait()
                 for proc in (server, device, umu, other):
                     proc.kill()
                     proc.wait()
