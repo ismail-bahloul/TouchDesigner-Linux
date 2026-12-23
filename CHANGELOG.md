@@ -4,22 +4,22 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
-### Added
+## [1.11.0] - 2026-12-23
 
-- `touchdesigner selftest` checks Python and rendered pixels inside a temporary TouchDesigner
-  project. Use `--full` for Web Render and Engine COMP or `--json` for a machine-readable report.
+### Added
 
 - **One command for everything: `touchdesigner`.** `touchdesigner install`, `update`,
   `uninstall`, `doctor`, `dpi`, `pip` and `codemeter` now work, next to `touchdesigner` and
   `touchdesigner project.toe`. `td-install` and its options still work. On an existing install,
   run `td-install --update` once to get it.
+- **`touchdesigner selftest`** opens a temporary project and checks Python and rendered pixels.
+  Use `--full` for Web Render and Engine COMP or `--json` for a report to attach to an issue.
 
 ### Fixed
 
-- `touchdesigner doctor` now reports the bundled Wine version on AUR installs.
-
 - **`td-install --uninstall` could start an install.** It happened with `-n` or without a display
   (SSH), when nothing was removed.
+- `touchdesigner doctor` now reports the bundled Wine version on AUR installs.
 
 ## [1.10.11] - 2026-12-20
 
