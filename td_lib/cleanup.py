@@ -130,6 +130,10 @@ def uninstall_everything() -> None:
         safe_rm(backups)
         success("Centralised backups removed")
 
+    from .runner import remove_umu_sandbox_profile
+
+    remove_umu_sandbox_profile()
+
     info("Removing Wine prefix and runner...")
     if os.path.isdir(TD_BASE_DIR):
         safe_rm(TD_BASE_DIR)
