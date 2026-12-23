@@ -15,7 +15,7 @@ import re
 import shutil
 import subprocess
 
-from .utils import ensure_dir, error, info, safe_rm, success, warning
+from .utils import ensure_dir, error, info, install_command, safe_rm, success, warning
 from .wine import RUNNER_DIR, WINE_PREFIX
 
 LOG_PIXELS_KEY = "HKEY_CURRENT_CONFIG\\Software\\Fonts"
@@ -43,7 +43,7 @@ def _wine_env() -> dict:
     """Build a minimal Wine environment for registry commands."""
     wine64 = _find_wine64()
     if not wine64:
-        error("wine64 not found. Install TouchDesigner first (run 'td-install').")
+        error(f"wine64 not found. Install TouchDesigner first: {install_command()}")
         raise SystemExit(1)
 
     env = os.environ.copy()
@@ -225,7 +225,7 @@ def run_dpi(arg: str) -> int:
         note = "pinned"
 
     if not os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")):
-        error("Wine prefix not found. Install TouchDesigner first (run 'td-install').")
+        error(f"Wine prefix not found. Install TouchDesigner first: {install_command()}")
         return 1
 
     if not write_logpixels(dpi):

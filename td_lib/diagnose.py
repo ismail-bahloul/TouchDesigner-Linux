@@ -11,6 +11,7 @@ from .utils import (
     Colors,
     error,
     info,
+    install_command,
     print_banner,
     print_hr,
     success,
@@ -86,10 +87,10 @@ def _check_container():
         print(f"  backend:   {find_backend() or 'none - install podman or docker'}")
         if container_exists(CONTAINER_NAME):
             print(f"  container '{CONTAINER_NAME}': created")
-            print("  usage:     td-install --container <action>")
+            print("  usage:     touchdesigner <command> --container")
         else:
             print(f"  container '{CONTAINER_NAME}': not created")
-            print("  usage:     td-install --container install")
+            print(f"  usage:     {install_command('--container')}")
     print()
 
 

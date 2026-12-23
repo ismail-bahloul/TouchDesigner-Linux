@@ -17,7 +17,7 @@ Based on extensive testing and source code analysis, this is the optimal configu
 | **KMP_AFFINITY** | `disabled` | Fixes torch import (Intel OpenMP + Wine) |
 | **PYTHONPATH** | Set automatically | Makes pip packages visible to TD |
 
-This is exactly what `td-install` sets up, and what `launch-touchdesigner.sh` configures at runtime.
+This is exactly what the installer sets up, and what `launch-touchdesigner.sh` configures at runtime.
 
 ## Why Wine 9 works and Wine 10+ doesn't (short version)
 
@@ -89,18 +89,25 @@ umu-run "$WINEPREFIX/pfx/drive_c/Program Files/Derivative/TouchDesigner/bin/Touc
   works there too, Use Shared Texture included.
 
 
-## Experimental: `td-install --runner proton11`
+<a id="experimental-td-install---runner-proton11"></a>
+
+## Experimental: the proton11 runner
 
 The DAW-GE-Proton11-6c recipe above, packaged in the installer. Soda 9 stays the default;
 this is opt-in, for the NVIDIA CUDA TOPs and the CodeMeter service.
 
 ```bash
-td-install                                  # interactive: asks which runner (Enter = Soda)
-td-install --runner proton11               # asks before downloading NVIDIA's Video Effects SDK
-td-install --runner proton11 --nvidia-vfx  # downloads it without asking (~770 MB)
+curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --runner proton11
 ```
 
-Or through the one-liner: `curl -sSL .../install.sh | bash -s -- --runner proton11`.
+It asks before downloading NVIDIA's Video Effects SDK (~770 MB). Add `--nvidia-vfx` to download it
+without asking. Without `--runner`, the installer asks which runner you want (Enter = Soda).
+
+Once installed, the same options work with `touchdesigner install`:
+
+```bash
+touchdesigner install --runner proton11 --nvidia-vfx
+```
 
 **Needs** [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (`umu-run` in
 `PATH`: `sudo pacman -S umu-launcher` on Arch, `sudo dnf install umu-launcher` on Fedora). The
@@ -180,10 +187,10 @@ Intel GPUs and discrete AMD cards were not tried. Reports are welcome.
   already patched project takes about 23 s from the launcher to a loaded TouchDesigner, against
   15 s for the bare launch (`touchdesigner --no-patch`). Most of the difference is the font-fix
   check. A first launch, or a project that is not patched yet, costs more.
-- **A runner cannot be switched on an existing install.** `td-install` refuses, because a Wine 9
+- **A runner cannot be switched on an existing install.** The installer refuses, because a Wine 9
   prefix upgraded in place by Proton 11 (or the reverse) breaks in ways that are hard to debug.
   Run `touchdesigner uninstall` first (this also removes the TouchDesigner license activation),
-  or install into another directory: `TD_BASE_DIR=~/td-proton td-install --runner proton11`.
+  or install into another directory: `TD_BASE_DIR=~/td-proton touchdesigner install --runner proton11`.
 - **The license is tied to the prefix.** A new prefix has a new Wine machine id, so TouchDesigner
   asks for a key again, the same as after any reinstall (issue #26).
 - **Pinned to one Proton build.** The patched nvcuda, NVENC bridge, qcap and the Flex / Flow set are only valid for DAW-GE-Proton11-6c; see
@@ -359,7 +366,7 @@ This workaround adds an extra state transition (Iconic → Withdrawn → Normal)
 
 **Verdict (2026-08):** Wine 11 remains unusable for TD until the DWrite font-enumeration loop is fixed upstream. Stick with Soda 9.0-1. **Superseded 2026-09:** the loop is fixed by the DWrite patch in DAW-GE-Proton11-6c (see the update at the top); upstreaming to GE-Proton is in progress.
 
-**Retested 2026-12 (soda-11.0-10, latest stable, and soda-11.0-39-experimental):** still not usable, same DWrite bug. Clean install with the real `td-install` (only change: `bin/wine64` linked to `bin/wine`, since Soda 11 is WoW64 and ships no `wine64`), TD 2025.33230:
+**Retested 2026-12 (soda-11.0-10, latest stable, and soda-11.0-39-experimental):** still not usable, same DWrite bug. Clean install with the real installer (only change: `bin/wine64` linked to `bin/wine`, since Soda 11 is WoW64 and ships no `wine64`), TD 2025.33230:
 
 | Build | Default | With `MIMALLOC_DISABLE_REDIRECT=1` |
 |-------|---------|------------------------------------|
@@ -378,7 +385,7 @@ curl -L https://github.com/Kron4ek/Wine-Builds/releases/download/11.0/wine-11.0-
 ## Soda Wine 9.0-1 (default)
 
 ### Status
-Stable, fully supported. This is what the `td-install` script installs and the launcher uses.
+Stable, fully supported. This is what the installer sets up and the launcher uses.
 
 ### Advantages
 - Bundled with installer
@@ -419,7 +426,7 @@ This is not needed on Wine 9.x (Soda) because DWrite's allocation patterns are c
 ### NVENC (Video Stream Out TOP)
 Not available on Soda or on stock GE-Proton: the NVENC bridge that ships with GE-Proton has a
 bug in `NvEncGetInputFormats` (it never lists the input formats), so TouchDesigner reports an
-unsupported pixel format. With the fixed bridge that `td-install --runner proton11` installs, the
+unsupported pixel format. With the fixed bridge that `--runner proton11` installs, the
 Video Stream Out TOP encodes on the GPU, see [patches/README.md](../patches/README.md).
 
 **Workarounds on Soda:**

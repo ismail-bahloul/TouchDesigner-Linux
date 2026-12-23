@@ -7,7 +7,7 @@ It works on Linux too, with two settings to change.
 ## What you need
 
 - TouchDesigner 2025.33230 or newer
-- The `proton11` runner: `td-install --runner proton11`. Not tested on Soda yet, tell us if you try.
+- The `proton11` runner: `touchdesigner install --runner proton11`. Not tested on Soda yet, tell us if you try.
 - An agent on the Linux side, like Claude Code. Nothing to install in Wine.
 
 ## Setup

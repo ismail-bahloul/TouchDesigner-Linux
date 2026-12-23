@@ -34,7 +34,7 @@ import subprocess
 import tempfile
 import time
 
-from .utils import ensure_dir, error, info, safe_rm, success, warning
+from .utils import ensure_dir, error, info, install_command, safe_rm, success, warning
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 
@@ -96,8 +96,7 @@ def _wine_env() -> dict:
     wine64 = _find_wine64()
     if not wine64:
         error(
-            "wine64 not found. Install TouchDesigner first "
-            "(run 'td-install')."
+            f"wine64 not found. Install TouchDesigner first: {install_command()}"
         )
         raise SystemExit(1)
 
@@ -178,7 +177,7 @@ def install_runtime(installer_path: str) -> bool:
 
     drive_c = os.path.join(_prefix(), "drive_c")
     if not os.path.isdir(drive_c):
-        error("No Wine prefix found - install TouchDesigner first (run 'td-install').")
+        error(f"No Wine prefix found - install TouchDesigner first: {install_command()}")
         return False
 
     extract_root = tempfile.mkdtemp(prefix="td_cm_runtime_")

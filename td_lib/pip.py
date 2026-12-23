@@ -17,7 +17,7 @@ import re
 import shutil
 import subprocess
 
-from .utils import error, info, success, warning
+from .utils import error, info, install_command, success, warning
 from .wine import RUNNER_DIR, WINE_PREFIX, wine_path
 
 
@@ -107,7 +107,7 @@ def _wine_env() -> dict:
     """Build the Wine environment dict for running TD's Python."""
     wine64 = _find_wine64()
     if not wine64:
-        error("wine64 not found. Install TouchDesigner first (run 'td-install').")
+        error(f"wine64 not found. Install TouchDesigner first: {install_command()}")
         raise SystemExit(1)
 
     runner_bin = os.path.dirname(wine64)
@@ -140,7 +140,7 @@ def run_pip(pip_args: list[str]) -> int:
     if not python_exe:
         error(
             "TouchDesigner Python not found. "
-            "Make sure TouchDesigner is installed first (run 'td-install')."
+            f"Make sure TouchDesigner is installed first: {install_command()}"
         )
         return 1
 

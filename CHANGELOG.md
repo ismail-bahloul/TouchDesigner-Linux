@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
+  still works.
+
+### Fixed
+
+- **Docs: `touchdesigner install` does not recreate a container removed with
+  `--container-remove`**, it installs on the host. Add `--container` to get the container back.
+
 ## [1.11.0] - 2026-12-23
 
 ### Added

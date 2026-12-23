@@ -36,15 +36,15 @@ Currently locked to **Soda Wine 9.0-1** - still the recommended default. See [`d
 
 **Spout2PW:** Bridges Spout2 video from Windows apps under Proton to PipeWire on Linux. Useful for OBS capture. AUR package: `spout2pw-bin`. Worth documenting or integrating when Spout output is needed.
 
-**Shipped (v1.9.0, experimental): `td-install --runner proton11`.** `DAW-GE-Proton11-6c` through umu-launcher, opt-in, Soda stays the default. It is the runner where the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video), Video Stream In/Out and the CodeMeter service work, and where Video Device In releases the camera. That took three small patches to Wine-side bridges (nvcuda, NVENC, qcap, in `patches/`). NVIDIA Flex and Flow work there too, with patched DXVK, dxvk-nvapi and Wine builds (see #24). Web Render and the Engine COMP work too, on NVIDIA and on an AMD iGPU (tested 2026-12). Launches are slower (each Wine call goes through umu's container, about 3 s). **Making it the default** needs: more machines tested (Intel, discrete AMD, X11, other distros), the DWrite fix in upstream GE-Proton instead of a single-maintainer fork, and a decision on the launch time. A newer Wine would also unlock **DXVK 3.x** (it crashed the Syphon/Spout Out TOP under Wine 9.0, but Spout Out works on the 6c). See `docs/runners.md`.
+**Shipped (v1.9.0, experimental): `touchdesigner install --runner proton11`.** `DAW-GE-Proton11-6c` through umu-launcher, opt-in, Soda stays the default. It is the runner where the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video), Video Stream In/Out and the CodeMeter service work, and where Video Device In releases the camera. That took three small patches to Wine-side bridges (nvcuda, NVENC, qcap, in `patches/`). NVIDIA Flex and Flow work there too, with patched DXVK, dxvk-nvapi and Wine builds (see #24). Web Render and the Engine COMP work too, on NVIDIA and on an AMD iGPU (tested 2026-12). Launches are slower (each Wine call goes through umu's container, about 3 s). **Making it the default** needs: more machines tested (Intel, discrete AMD, X11, other distros), the DWrite fix in upstream GE-Proton instead of a single-maintainer fork, and a decision on the launch time. A newer Wine would also unlock **DXVK 3.x** (it crashed the Syphon/Spout Out TOP under Wine 9.0, but Spout Out works on the 6c). See `docs/runners.md`.
 
 ### 2. Diagnostic / Health check (`--diagnose`)
 
-✅ **Done!** Run `td-install --diagnose` to check OS, GPU, Vulkan, disk space, Wine, installed TD versions, and IDS patch status in one go.
+✅ **Done!** Run `touchdesigner doctor` to check OS, GPU, Vulkan, disk space, Wine, installed TD versions, and IDS patch status in one go.
 
 ### 3. Containerized mode (Distrobox / Docker)
 
-✅ **Done!** (v1.8) `td-install --container <action>` runs the whole
+✅ **Done!** (v1.8) `touchdesigner install --container` runs the whole
 TouchDesigner-Wine environment inside an isolated Distrobox container
 (podman/docker backend): no host modifications, no sudo, no 32-bit repo
 setup - works on any distro, including immutable ones and SteamOS. The
@@ -60,14 +60,14 @@ skips the slow distrobox `--nvidia` init. See [docs/container.md](docs/container
 
 ### 4. Pip wrapper / Python package manager
 
-✅ **Done!** (v1.5) `td-install --pip install <package>` wraps `wine64 python.exe -m pip install` with proper Wine environment setup.
+✅ **Done!** (v1.5) `touchdesigner pip install <package>` wraps `wine64 python.exe -m pip install` with proper Wine environment setup.
 
 Usage:
 ```bash
-td-install --pip install numpy
-td-install --pip install torch --index-url https://download.pytorch.org/whl/cpu
-td-install --pip list
-td-install --pip uninstall <package>
+touchdesigner pip install numpy
+touchdesigner pip install torch --index-url https://download.pytorch.org/whl/cpu
+touchdesigner pip list
+touchdesigner pip uninstall <package>
 ```
 
 **Known issue:** OpenMP crash (`GetNumaNodeProcessorMaskEx` not implemented) when importing torch. **Fixed** with `KMP_AFFINITY=disabled` (auto-set in launcher). CPU-only torch 2.13.0 confirmed working on Wine TkG. See [issue #20](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/20).
@@ -104,7 +104,7 @@ Currently the IDS Peak SDK DLLs are patched automatically. If someone ever needs
 
 ### 10. Auto-cleanup of old versions
 
-Mostly done - the uninstall menu (`td-install --uninstall`) already lets you select and remove specific versions, and backups are auto-cleaned after 30 days.
+Mostly done - the uninstall menu (`touchdesigner uninstall`) already lets you select and remove specific versions, and backups are auto-cleaned after 30 days.
 
 Still missing: show estimated freed space per version before removal.
 
@@ -114,11 +114,11 @@ Centralise user preferences in `~/.config/touchdesigner-linux/config.toml`: defa
 
 ### 12. Headless / kiosk mode
 
-`td-install --headless project.toe` - launch TD without GUI. Useful for automated rendering, server deployment, and export pipelines. Combined with the watchdog and container mode, unlocks serious production use.
+`touchdesigner --headless project.toe` - launch TD without GUI. Useful for automated rendering, server deployment, and export pipelines. Combined with the watchdog and container mode, unlocks serious production use.
 
 ### 13. CI/CD pipeline tools
 
-`td-install --expand`, `--collapse`, `--patch-toe` as stable CLI commands for version-controlling and manipulating `.toe` files outside TD. Enables Git-based workflows and automated testing.
+`touchdesigner expand`, `collapse`, `patch` as stable CLI commands for version-controlling and manipulating `.toe` files outside TD. Enables Git-based workflows and automated testing.
 
 ### 14. Dedicated fix documentation page
 
@@ -162,13 +162,13 @@ This repo's `td_lib` and installer are unaffected - the historical code that liv
 
 ### 21. CodeMeter dongle / network license support
 
-**Tooling shipped (`td-install --codemeter`); client blocked on Wine 9, works on Wine 11.**
+**Tooling shipped (`touchdesigner codemeter`); client blocked on Wine 9, works on Wine 11.**
 
-**Done:** detection of the runtime in the prefix, Server Search List management (`cmu32 --add-server` / `cmu.exe` / registry), launcher auto-start, a validated **server-side** setup (native Linux daemon or the official `docker-codemeter` image, port 22350), and an **msiexec-free runtime install** (`td-install --codemeter install <path>`: native extraction via innoextract/7z, handles the WiX-bundled 7.60d download, copies the Wibu system DLLs).
+**Done:** detection of the runtime in the prefix, Server Search List management (`cmu32 --add-server` / `cmu.exe` / registry), launcher auto-start, a validated **server-side** setup (native Linux daemon or the official `docker-codemeter` image, port 22350), and an **msiexec-free runtime install** (`touchdesigner codemeter install <path>`: native extraction via innoextract/7z, handles the WiX-bundled 7.60d download, copies the Wibu system DLLs).
 
 **Service blocker solved on Wine 11 (2026-09).** Under Wine 9.0 TkG/Soda the Windows CodeMeter service did not come up: 8.41a/9.10 crash on load (protected `cpsrt.dll`, `c000007b`), and **7.60d stalls during startup** (single thread, never opens port 22350). Under **Wine 11** (`DAW-GE-Proton11-6c` via UMU), runtime 7.60d starts, runs with 12 threads and **listens on port 22350** (WebAdmin answers on 127.0.0.1). The stall was Wine-version dependent, as suspected. Still to verify: a full license checkout against a license server. Direct USB dongle passthrough remains out of scope. See [docs/codemeter.md](docs/codemeter.md).
 
-**Next step:** a real end-to-end checkout against a license server (native Linux, Docker, or another machine with the dongle). The Wine 11 runner is available now (`--runner proton11`), but `td-install --codemeter` has not been run on it yet; that and the checkout wait for someone with a dongle (#29). Optional: upstream the Wine 9.0 failures (7.60d stall + 9.10 `cpsrt.dll` loader error) to WineHQ, though they no longer block us.
+**Next step:** a real end-to-end checkout against a license server (native Linux, Docker, or another machine with the dongle). The Wine 11 runner is available now (`--runner proton11`), but `touchdesigner codemeter` has not been run on it yet; that and the checkout wait for someone with a dongle (#29). Optional: upstream the Wine 9.0 failures (7.60d stall + 9.10 `cpsrt.dll` loader error) to WineHQ, though they no longer block us.
 
 ### 22. Upstream the Wine-side fixes
 

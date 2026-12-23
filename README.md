@@ -59,7 +59,7 @@ limitations.
 curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --runner proton11
 ```
 Needs [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) and about 13 GB of
-disk. Soda stays the default; see [docs/runners.md](docs/runners.md#experimental-td-install---runner-proton11)
+disk. Soda stays the default; see [docs/runners.md](docs/runners.md#experimental-the-proton11-runner)
 for what works and what doesn't.
 
 ---
@@ -149,10 +149,10 @@ TouchEngine and checks its output. A missing shared texture option counts as
 a skip. These checks do not access the webcam or need a web connection.
 
 The command uses the installed `toecollapse.exe` to build a disposable project,
-skips automatic UI patching and removes the test directory afterwards. It can
-also be run as `td-install --selftest`. Exit code 0 means no checks failed,
-1 means a check failed and 2 means the run could not complete. If TD is
-stuck on activation or a dialog, the test window is closed after 3 minutes.
+skips automatic UI patching and removes the test directory afterwards. Exit
+code 0 means no checks failed, 1 means a check failed and 2 means the run could
+not complete. If TD is stuck on activation or a dialog, the test window is
+closed after 3 minutes.
 
 ## Documentation
 

@@ -15,7 +15,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Run install.sh / td-install ...
+        1. Run install.sh / touchdesigner install ...
         2. Launch TD, open project X
         3. ...
     validations:
@@ -24,8 +24,8 @@ body:
   - type: textarea
     id: diagnose
     attributes:
-      label: "`td-install --diagnose` output"
-      description: Run `td-install --diagnose` and paste the full output here. This covers distro, GPU, Wine runner, and TD version in one go - please include it even if some parts seem unrelated.
+      label: "`touchdesigner doctor` output"
+      description: Run `touchdesigner doctor` and paste the full output here. If the install failed before that command exists, paste the installer's output instead. This covers distro, GPU, Wine runner, and TD version in one go - please include it even if some parts seem unrelated.
       render: shell
     validations:
       required: true

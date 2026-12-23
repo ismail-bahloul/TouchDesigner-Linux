@@ -16,6 +16,7 @@ from .utils import (
     ensure_dir,
     error,
     info,
+    install_command,
     run_optional,
     safe_rm,
     success,
@@ -343,7 +344,7 @@ def download_touchdesigner(
         safe_rm(dest)
         info("Download manually from https://derivative.ca/download and install with:")
         info(
-            f"  {os.path.basename(sys.argv[0]) if sys.argv else 'td-install'} -i ./TouchDesigner.{version}.exe"
+            "  " + install_command(f"-i ~/Downloads/TouchDesigner.{version}.exe")
         )
         raise SystemExit(1)
 
