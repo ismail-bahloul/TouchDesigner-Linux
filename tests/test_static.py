@@ -391,7 +391,9 @@ def test_install_command():
     check("touchdesigner uninstall --container-remove only removes the container", calls == ["container"])
     for argv in (["install", "--container"], ["update", "--container"]):
         ran = []
+        allowed = []
         with mock.patch.object(sys, "argv", ["td-install", *mod.translate_action_arg(argv)]), \
+             mock.patch("td_lib.runner.allow_umu_sandbox", allowed.append), \
              mock.patch.dict(os.environ), \
              mock.patch.object(container, "find_distrobox", lambda: "distrobox"), \
              mock.patch.object(container, "find_backend", lambda: "podman"), \
@@ -399,7 +401,13 @@ def test_install_command():
              mock.patch.object(container, "ensure_source_in_home", lambda: "/h/td-install"), \
              mock.patch.object(container.subprocess, "call", lambda cmd, env=None: ran.append(cmd) or 0):
             os.environ.pop("DISTROBOX_ENTER_PATH", None)
+            with mock.patch.object(container, "find_backend", lambda: "docker"):
+                container.bootstrap_container()
+            check(f"docker: the host allows umu ({argv[0]})", len(allowed) == 1)
+            allowed.clear()
+            ran.clear()
             container.bootstrap_container()
+        check(f"no AppArmor profile needed with podman ({argv[0]})", not allowed)
         check(f"touchdesigner {argv[0]} --container runs {argv[0]} inside",
               ran == [["distrobox", "enter", container.CONTAINER_NAME, "--", "/h/td-install", f"--{argv[0]}"]])
     for doc in ("container.md", "runners.md", "compatibility.md", "ai-agents.md"):
@@ -2460,7 +2468,7 @@ def test_ci_tests_the_proposed_code():
     wf = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
     tests = _cat(os.path.join(wf, "tests.yml"))
     check("CI checks out the triggering ref, not a clone of main",
-          "git clone" not in tests and tests.count("actions/checkout@") == 4)
+          "git clone" not in tests and tests.count("actions/checkout@") == 5)
     check("the AUR package is built in CI from the checkout", "build_aur.sh" in tests)
 
 
@@ -3229,18 +3237,13 @@ def test_proton11_runner():
         check("verify_checksum rejects a wrong hash", not verify_checksum(big, "0" * 64))
 
         # ── Which runner a new install gets ──
-        import td_lib.container as container
-
         wine.WINE_PREFIX = os.path.join(tmp, "no-prefix")
-        saved_mode = container.is_container_mode
-        try:
-            container.is_container_mode = lambda: False
-            check("new install: Proton", runner.choose_runner(None) == "proton11")
-            check("new install: --runner soda wins", runner.choose_runner("soda") == "soda")
-            container.is_container_mode = lambda: True
-            check("new install in a container: Soda", runner.choose_runner(None) == "soda")
-        finally:
-            container.is_container_mode = saved_mode
+        check("new install: Proton", runner.choose_runner(None) == "proton11")
+        check("new install: --runner soda wins", runner.choose_runner("soda") == "soda")
+        line = next(l for l in runner._RELAY_WINE64.splitlines() if "/run/host/" in l)
+        r = subprocess.run(["bash", "-c", line.replace("/run/host/", tmp + "/") + "; pwd"],
+                           cwd=tempfile.mkdtemp(dir=tmp), env={**os.environ, "HOME": "/"}, capture_output=True, text=True)
+        check("relay leaves distrobox's /run/host folders", r.stdout == "/\n")
 
         # ── Runner kind marker ──
         runner.RUNNER_MARKER = os.path.join(tmp, ".runner")

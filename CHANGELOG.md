@@ -17,7 +17,8 @@ All notable changes to this project are documented here.
   home with `touchdesigner install`, by the same code as the one-liner, so it gets Proton too and
   `install`, `update` and `uninstall` work. Coming from an older package, run
   `touchdesigner install` once: your license and settings are kept.
-- Existing Soda installs and containers stay on Soda for now.
+- **Container mode installs Proton too.**
+- Existing Soda installs stay on Soda.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.
 

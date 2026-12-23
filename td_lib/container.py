@@ -352,6 +352,13 @@ def bootstrap_container(recreate: bool = False) -> int:
     else:
         info(f"Using existing container {name}")
 
+    # Podman may start Proton's container from inside this one, Docker may not on Ubuntu,
+    # and only the host can allow it
+    if find_backend() == "docker":
+        from .runner import UMU_DIR, allow_umu_sandbox
+
+        allow_umu_sandbox(os.path.join(UMU_DIR, "umu-run"))
+
     script = ensure_source_in_home()
     inner_args = [
         a for a in sys.argv[1:] if a not in ("--container", "--container-create")

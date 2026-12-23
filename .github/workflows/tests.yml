@@ -62,6 +62,25 @@ jobs:
       - name: Diagnose
         run: ~/.local/bin/touchdesigner doctor 2>&1 | head -60
 
+  weekly-container:
+    name: Weekly smoke - container mode
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Distrobox and a virtual display
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb distrobox podman >/dev/null
+      - name: Install in the container
+        run: xvfb-run -a ./td-install install --container --non-interactive
+      - name: Use it from the host
+        run: |
+          grep -qx proton11 ~/.local/share/touchdesigner-linux/.runner
+          touchdesigner=~/.local/bin/touchdesigner
+          $touchdesigner --version
+          cd / && xvfb-run -a $touchdesigner pip --version
+
   # ── Real install on Arch, then the AUR package build ──
   # Covers what the unit tests cannot: the pacman path end to end (including
   # enabling [multilib], which is where v1.10.7 and v1.10.8 both failed), then

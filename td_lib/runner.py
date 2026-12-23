@@ -124,16 +124,15 @@ def choose_runner(requested: str | None) -> str:
     """Resolve the runner for an install.
 
     An explicit ``--runner`` wins; an existing prefix keeps its runner; a new install
-    gets Proton, except in a container (umu starts its own, not tested inside another).
+    gets Proton.
     """
-    from .container import is_container_mode
     from .wine import WINE_PREFIX
 
     if requested:
         return requested
     if os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")):
         return get_runner_kind()
-    return RUNNER_SODA if is_container_mode() else RUNNER_PROTON11
+    return RUNNER_PROTON11
 
 
 def installed_proton_version() -> str:
@@ -294,6 +293,9 @@ if ! command -v umu-run >/dev/null 2>&1; then
     echo "umu-run not found. Run 'touchdesigner update' to install it." >&2
     exit 127
 fi
+# distrobox starts here when the current folder is not in its container, and umu's
+# container cannot start from it
+case "$PWD" in /run/host/*) cd "$HOME" ;; esac
 exec umu-run "$@"
 """
 

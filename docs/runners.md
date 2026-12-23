@@ -102,7 +102,7 @@ the first version of this runner, DAW-GE-Proton11-6c with some files swapped aft
 - **You installed with `--runner proton11`:** `touchdesigner update` moves you to the new build.
   The prefix and the license stay.
 - **You are on Soda:** nothing changes, see the trade-offs below.
-- **In a container:** still Soda for now.
+- **In a container:** the same, `--container` installs Proton too.
 
 Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the Steam Linux Runtime
 (a few hundred MB).

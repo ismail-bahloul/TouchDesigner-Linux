@@ -13,10 +13,10 @@ Everything in TouchDesigner works on Linux, on Proton with our fixes. In order:
 2. ✅ One Proton build with everything in it: [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton).
 3. ✅ Proton is the default for new installs. Existing Soda installs stay on Soda.
 4. ✅ The AUR package gets it too.
-5. Container mode on Proton.
+5. ✅ Container mode on Proton.
 6. Reports from Intel, discrete AMD, Ubuntu, Fedora and openSUSE machines.
 
-1 to 4 are on the `v2` branch, not released yet.
+1 to 5 are on the `v2` branch, not released yet.
 
 ---
 

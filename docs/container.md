@@ -24,8 +24,10 @@ touchdesigner install --container
 - **Works on any distro, immutable or not.** SteamOS, Fedora Silverblue,
   NixOS, or anything else - no `steamos-readonly disable`, no touching
   `/etc`.
-- **No `sudo` on the host.** Only the user-level `distrobox` / `podman`
-  (or `docker`) commands are used.
+- **No `sudo` on the host** with podman. Only the user-level `distrobox` / `podman`
+  (or `docker`) commands are used. With docker on Ubuntu, one AppArmor profile is added on the
+  host (it asks for `sudo`): Proton starts its own container inside this one, and Ubuntu blocks
+  that by default.
 - **Clean removal.** `touchdesigner uninstall --container-remove` deletes the
   container; the host is exactly as it was before.
 
