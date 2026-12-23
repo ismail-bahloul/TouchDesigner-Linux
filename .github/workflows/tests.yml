@@ -80,6 +80,9 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel git python sudo xorg-server-xvfb xorg-xauth >/dev/null
+          # The runner's Ubuntu restricts user namespaces, and this container cannot
+          # add the AppArmor profile the install adds on a real Ubuntu
+          sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # A normal user, like a real install
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder

@@ -26,6 +26,11 @@ os.environ["HOME"] = TEST_HOME
 for _var in ("TD_BASE_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
     os.environ.pop(_var, None)
 
+import td_lib.runner  # noqa: E402
+
+# On a restricted Ubuntu, never add the real AppArmor profile from a test
+td_lib.runner.USERNS_RESTRICTION = os.path.join(TEST_HOME, "no-restriction")
+
 PASS = 0
 FAIL = 0
 
@@ -2797,10 +2802,15 @@ def test_umu_sandbox_profile():
         with mock.patch.object(runner, "UMU_DIR", umu_dir), \
              mock.patch.object(runner, "USERNS_RESTRICTION", sysctl), \
              mock.patch.object(runner, "APPARMOR_DIR", tmp), \
+             mock.patch.object(runner.shutil, "which", lambda name, path=None: parser), \
              mock.patch.object(runner.subprocess, "run", run):
+            parser = "/usr/sbin/apparmor_parser"
             check("no profile when the system does not restrict", called(runner.allow_umu_sandbox, umu) == [])
             _put(sysctl, "1\n")
             check("no profile for the system's umu-run", called(runner.allow_umu_sandbox, "/usr/bin/umu-run") == [])
+            parser = None
+            check("no profile in a container", called(runner.allow_umu_sandbox, umu) == [])
+            parser = "/usr/sbin/apparmor_parser"
             check("a restricted system gets one", called(runner.allow_umu_sandbox, umu) == ["tee", "apparmor_parser"])
             profile = _cat(runner.apparmor_profile_path())
             check("it is limited to our umu-run, path escaped",

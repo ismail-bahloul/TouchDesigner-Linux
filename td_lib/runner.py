@@ -228,6 +228,9 @@ def allow_umu_sandbox(umu: str) -> None:
                 return
     except OSError:
         return
+    # In a container the setting is the host's, and only the host can add a profile
+    if not shutil.which("apparmor_parser", path="/usr/sbin:/sbin:/usr/bin"):
+        return
     profile_path = apparmor_profile_path()
     name = os.path.basename(profile_path)
     # Without this, AppArmor would read the path as a pattern
