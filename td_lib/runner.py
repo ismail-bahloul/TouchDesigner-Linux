@@ -13,6 +13,7 @@ paths that forward to ``umu-run``. Nothing else has to know about Proton.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -425,19 +426,59 @@ def setup_proton_prefix() -> None:
     success("Wine prefix initialized")
 
 
+def _winetricks_fonts() -> list[str]:
+    """The font verbs of the runner's winetricks, the ones its ``allfonts`` installs."""
+    from .wine import RUNNER_DIR
+
+    try:
+        with open(os.path.join(RUNNER_DIR, "protonfixes", "winetricks"), encoding="utf-8", errors="replace") as f:
+            verbs = re.findall(r"^w_metadata (\S+) fonts\b", f.read(), re.M)
+    except OSError:
+        return []
+    groups = ("allfonts", "cjkfonts", "corefonts", "pptfonts")  # corefonts is installed first
+    return sorted(v for v in set(verbs) if v not in groups and not v.startswith("fake"))
+
+
+def _installed_verbs() -> set[str]:
+    from .wine import WINE_PREFIX
+
+    try:
+        with open(os.path.join(WINE_PREFIX, "winetricks.log")) as f:
+            return set(f.read().split())
+    except OSError:
+        return set()
+
+
 def install_proton_fonts() -> None:
-    """Fonts via umu's winetricks (``allfonts``, the recipe validated on this runner).
+    """Every winetricks font, except the ones that fail to download.
+
+    Only corefonts is required. ``allfonts`` stops at the first failed download, so
+    the fonts are given by name and a failing one is skipped.
 
     DXVK / vcrun are deliberately not installed: Proton manages its own DXVK and
     re-copies it on every launch, and TouchDesigner starts without vcrun here.
     """
-    info("Installing fonts (winetricks allfonts)...")
-    result = _relay(["winetricks", "-q", "allfonts"], timeout=3600)
-    if result is None or result.returncode != 0:
-        error("Font installation failed (text would not render)")
-        _tail(result)
-        info("Run the same command again to retry.")
-        raise SystemExit(1)
+    info("Installing fonts (this can take a few minutes)...")
+    if "corefonts" not in _installed_verbs():
+        result = _relay(["winetricks", "-q", "corefonts"], timeout=1800)
+        if result is None or result.returncode != 0:
+            error("Font installation failed (text would not render)")
+            _tail(result)
+            info("Run the same command again to retry.")
+            raise SystemExit(1)
+
+    skipped = []
+    todo = [v for v in _winetricks_fonts() if v not in _installed_verbs()]
+    while todo:
+        result = _relay(["winetricks", "-q", *todo], timeout=3600)
+        done = _installed_verbs()
+        todo = [v for v in todo if v not in done]
+        if result is not None and result.returncode == 0:
+            break
+        if todo:  # winetricks stops at the first one it cannot install
+            skipped.append(todo.pop(0))
+    if skipped:
+        warning(f"Fonts skipped, could not be downloaded: {', '.join(skipped)}")
     success("Fonts installed")
 
 

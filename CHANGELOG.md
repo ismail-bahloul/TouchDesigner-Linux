@@ -19,6 +19,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
+  skipped, only the core fonts are required.
 - **Docs: `touchdesigner install` does not recreate a container removed with
   `--container-remove`**, it installs on the host. Add `--container` to get the container back.
 

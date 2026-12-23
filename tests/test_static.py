@@ -3894,6 +3894,43 @@ def test_proton11_runner():
         finally:
             runner.download_file, runner.PROTON_SHA256, runner.UMU_SHA256, runner.prefix_in_use, runner.find_umu = saved_dl
 
+        # ── Fonts: a failed download must not stop the install ──
+        os.makedirs(os.path.join(wine.RUNNER_DIR, "protonfixes"), exist_ok=True)
+        with open(os.path.join(wine.RUNNER_DIR, "protonfixes", "winetricks"), "w") as f:
+            f.writelines(f"w_metadata {v} {k} \\\n" for v, k in (
+                ("allfonts", "fonts"), ("corefonts", "fonts"), ("fakechinese", "fonts"), ("calibri", "fonts"),
+                ("opensymbol", "fonts"), ("tahoma", "fonts"), ("d3dx9", "dlls")))
+        check("font list: real fonts only", runner._winetricks_fonts() == ["calibri", "opensymbol", "tahoma"])
+        log = os.path.join(wine.WINE_PREFIX, "winetricks.log")
+
+        def font_install(dead):
+            calls = []
+            if os.path.exists(log):
+                os.remove(log)
+
+            def fake_relay(args, timeout):
+                calls.append(args[2:])
+                for v in args[2:]:
+                    if v in dead:
+                        return subprocess.CompletedProcess(args, 1, "", "404")
+                    with open(log, "a") as f:
+                        f.write(v + "\n")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            real, runner._relay = runner._relay, fake_relay
+            try:
+                return quiet(runner.install_proton_fonts), calls, runner._installed_verbs()
+            finally:
+                runner._relay = real
+
+        r, calls, done = font_install(())
+        check("fonts: all of them in two calls", r is None and len(calls) == 2 and done == {"corefonts", "calibri", "opensymbol", "tahoma"})
+        r, calls, done = font_install(("opensymbol",))
+        check("fonts: a failed download is skipped, the next ones are installed", r is None and done == {"corefonts", "calibri", "tahoma"} and len(calls) == 3)
+        r, calls, done = font_install(("calibri", "opensymbol", "tahoma"))
+        check("fonts: only corefonts is required", r is None and done == {"corefonts"} and len(calls) == 4)
+        check("fonts: without corefonts the install stops", font_install(("corefonts",))[0] == "exit")
+
         # A running TouchDesigner is recognised by its command line and prefix
         for prefix, expected in ((wine.WINE_PREFIX, True), (os.path.join(tmp, "other"), False)):
             proc = subprocess.Popen(["bash", "-c", "read", "C:\\TouchDesigner.exe"], stdin=subprocess.PIPE,
