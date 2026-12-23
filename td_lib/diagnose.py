@@ -184,19 +184,27 @@ def _check_wine():
 
     from .runner import describe_runner
 
-    wine64 = os.path.join(runner_dir, "bin", "wine64")
+    local_wine = os.path.join(runner_dir, "bin", "wine64")
     proton_desc = describe_runner()
     if proton_desc:
         # wine64 is a relay to umu-run here: its --version would report umu, not Wine
         print(f"  Runner: {proton_desc}")
-    elif os.path.isfile(wine64):
-        try:
-            result = subprocess.run(
-                [wine64, "--version"], capture_output=True, text=True, timeout=5
-            )
-            print(f"  Runner: {result.stdout.strip()}")
-        except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
-            warning("  Runner: Soda Wine (version check failed)")
+    else:
+        for wine64 in (local_wine, "/opt/touchdesigner/wine/bin/wine64"):
+            if not os.path.isfile(wine64):
+                continue
+            try:
+                result = subprocess.run(
+                    [wine64, "--version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=True,
+                )
+                print(f"  Runner: {result.stdout.strip()}")
+            except (OSError, subprocess.SubprocessError):
+                warning(f"  Runner: {wine64} (version check failed)")
+            break
 
     if os.path.isdir(prefix_dir):
         print(f"  Prefix: {prefix_dir}")

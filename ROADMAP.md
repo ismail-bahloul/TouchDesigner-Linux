@@ -178,9 +178,9 @@ the NVENC bridge (`NvEncGetInputFormats` never filled its array) and nvcuda (sha
 
 ### 23. Self-test command
 
-A `td-install --selftest` that opens a project in TouchDesigner and checks what matters (Python, NDI, webcam, Spout, the NVIDIA TOPs,
-fonts) automatically, so a user can validate an install or a runner. The harness exists (an Execute DAT that runs a suite and writes
-JSON); it needs to be cleaned up and shipped. It would also be how a runner earns "default" status.
+**First version implemented.** `touchdesigner selftest` checks Python and TOP rendering.
+`--full` adds Web Render, shared textures and Engine COMP. `--json` produces a report
+for comparing runners. Next steps include NDI, Spout, NVIDIA TOPs and opt-in webcam checks.
 
 ### 24. NVIDIA Flow / Flex, Web Render under the Wine 11 runner
 
