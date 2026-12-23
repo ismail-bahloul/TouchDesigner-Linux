@@ -32,6 +32,8 @@ All notable changes to this project are documented here.
 - **`TD_BRANCH` was ignored** by the one-liner when the installer was already there.
 - **On recent Fedora releases the `7z` command was missing** and the install stopped. The installer now
   asks for the command itself instead of the `p7zip` package.
+- **On a Fedora that isn't fully up to date, no package was installed**: the 32-bit ones conflicted with
+  the older 64-bit ones. Those are now updated first.
 - **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.

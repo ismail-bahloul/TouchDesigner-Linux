@@ -641,6 +641,12 @@ def _install_dnf() -> None:
     # Enable RPM Fusion on Fedora
     _enable_rpm_fusion()
 
+    outdated = _dnf_before_32bit()
+    if outdated:
+        info("Updating the packages that also get a 32-bit version...")
+        # Not fatal: the install below fails with its own message if it matters
+        subprocess.run(["sudo", "dnf", "upgrade", "-y", *outdated], check=False)
+
     info("Installing required packages...")
     try:
         subprocess.run(
@@ -651,6 +657,19 @@ def _install_dnf() -> None:
         error("Failed to install packages")
         info("Try: sudo dnf upgrade --refresh")
         raise SystemExit(1)
+
+
+def _dnf_before_32bit() -> list[str]:
+    """Installed 64-bit packages whose 32-bit version is about to be added.
+
+    Both must have the same version, or their common files conflict and dnf installs
+    nothing. It takes the newest 32-bit one, but does not update the 64-bit one.
+    """
+    def installed(pkg: str) -> bool:
+        return subprocess.run(["rpm", "-q", pkg], capture_output=True).returncode == 0
+
+    names = [p.removesuffix(".i686") for p in DNF_PACKAGES if p.endswith(".i686")]
+    return [n for n in names if installed(f"{n}.x86_64") and not installed(f"{n}.i686")]
 
 
 def _enable_rpm_fusion() -> None:
