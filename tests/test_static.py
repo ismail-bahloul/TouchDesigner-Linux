@@ -6,6 +6,7 @@ Runs unit-level validation for all td_lib modules.
 Safe to run anywhere: no sudo, no Wine, no system modifications.
 """
 
+import atexit
 import hashlib
 import os
 import shutil
@@ -15,6 +16,14 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+# A temporary home, set before td_lib is imported (it computes its paths then): the tests
+# never write to the real ~/.local, where the user's own launcher lives.
+TEST_HOME = tempfile.mkdtemp(prefix="td_test_home_")
+atexit.register(shutil.rmtree, TEST_HOME, ignore_errors=True)
+os.environ["HOME"] = TEST_HOME
+for _var in ("TD_BASE_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+    os.environ.pop(_var, None)
 
 PASS = 0
 FAIL = 0
@@ -56,6 +65,11 @@ def test_imports():
     from td_lib import __version__
 
     check(f"td_lib version = {__version__}", bool(__version__))
+
+    from td_lib.launcher import LAUNCHER_PATH
+    from td_lib.utils import TD_BASE_DIR
+
+    check("the tests run in a temporary home", all(p.startswith(TEST_HOME + os.sep) for p in (LAUNCHER_PATH, TD_BASE_DIR)))
 
     from td_lib.cli import parse_args
 
