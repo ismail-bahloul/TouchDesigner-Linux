@@ -2587,6 +2587,26 @@ def test_self_update():
             and not os.path.exists(os.path.join(cache, "local.txt")),
         )
 
+        # beta branch: switch to it, stay on it, back to main once it is deleted
+        def on():
+            return git("rev-parse", "--abbrev-ref", "HEAD", cwd=cache).stdout.strip()
+
+        git("push", "-q", "origin", "HEAD:beta", cwd=work)
+        os.environ["TD_BRANCH"] = "beta"
+        with quiet:
+            selfupdate.refresh_clone(cache)
+        os.environ.pop("TD_BRANCH")
+        check("self-update: TD_BRANCH switches a clone of main", on() == "beta")
+        with quiet:
+            selfupdate.refresh_clone(cache)
+        check("self-update: stays on the branch afterwards", on() == "beta")
+        git("push", "-q", "origin", ":beta", cwd=work)
+        commit("release.txt", "x")
+        with quiet:
+            selfupdate.refresh_clone(cache)
+        check("self-update: back to main when the branch is deleted",
+              on() == "main" and os.path.isfile(os.path.join(cache, "release.txt")))
+
         # no git at all: nothing happens
         saved_which = selfupdate.shutil.which
         selfupdate.shutil.which = lambda name: None

@@ -29,6 +29,7 @@ All notable changes to this project are documented here.
   own `umu-run`.
 - **The install could wait forever at "Installing TouchDesigner..."** on Proton when a Wine process
   stayed behind after the installer. It's rare, seen once in our tests.
+- **`TD_BRANCH` was ignored** by the one-liner when the installer was already there.
 - **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.

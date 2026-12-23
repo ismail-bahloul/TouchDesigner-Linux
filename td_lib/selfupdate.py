@@ -42,6 +42,11 @@ def _git(repo: str, *args: str, timeout: int = 60) -> subprocess.CompletedProces
     )
 
 
+def _fetch(repo: str, branch: str) -> bool:
+    # A clone made with --depth only knows its own branch: name the one to fetch
+    return _git(repo, "fetch", "origin", f"+{branch}:refs/remotes/origin/{branch}").returncode == 0
+
+
 def refresh_clone(repo: str) -> bool | None:
     """Fast-forward (or reset) the cache to its remote branch, like install.sh does.
 
@@ -56,18 +61,26 @@ def refresh_clone(repo: str) -> bool | None:
         if REPO_NAME.lower() not in url.lower():
             return None
         branch = os.environ.get("TD_BRANCH", "").strip()
+        current = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
         if not branch:
-            current = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
             branch = current if current and current != "HEAD" else "main"
         before = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-        if _git(repo, "fetch", "origin", branch).returncode != 0:
+        fetched = _fetch(repo, branch)
+        if not fetched and branch != "main" and _fetch(repo, "main"):
+            info(f"The branch {branch} is not available anymore: going back to main")
+            branch, fetched = "main", True
+        if not fetched:
             warning("Could not check for a newer installer (offline?); going on with this version")
             return None
         target = f"origin/{branch}"
         # The clone is only a cache (prefix, licenses, backups live elsewhere): if it
         # diverged, a fast-forward fails and it is reset, the same as install.sh
-        if _git(repo, "merge", "--ff-only", target).returncode != 0:
+        if branch != current:
+            if _git(repo, "checkout", "-qfB", branch, target).returncode != 0:
+                warning("Could not update the installer; going on with this version")
+                return None
+        elif _git(repo, "merge", "--ff-only", target).returncode != 0:
             if _git(repo, "reset", "--hard", target).returncode != 0:
                 warning("Could not update the installer; going on with this version")
                 return None

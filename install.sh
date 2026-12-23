@@ -37,8 +37,12 @@ elif command -v git &>/dev/null; then
         # the stale installer would silently run. The clone is only a
         # cache (prefix, licenses, backups live elsewhere), so hard-reset.
         cd "$REPO_DIR"
-        git fetch origin "$REPO_BRANCH" 2>/dev/null || true
-        if ! git merge --ff-only "origin/$REPO_BRANCH" 2>/dev/null; then
+        # The clone only knows the branch it was made from: name the one to fetch
+        git fetch origin "+$REPO_BRANCH:refs/remotes/origin/$REPO_BRANCH" 2>/dev/null || true
+        if [ "$(git rev-parse --abbrev-ref HEAD)" != "$REPO_BRANCH" ]; then
+            git checkout -qfB "$REPO_BRANCH" "origin/$REPO_BRANCH" || {
+                echo "Error: could not switch the installer to the branch $REPO_BRANCH."; exit 1; }
+        elif ! git merge --ff-only "origin/$REPO_BRANCH" 2>/dev/null; then
             git reset --hard "origin/$REPO_BRANCH" 2>/dev/null || true
         fi
     fi
