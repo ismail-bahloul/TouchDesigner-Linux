@@ -1,6 +1,6 @@
 # Tests
 
-Test suite for TouchDesigner-Linux v1.4.
+Test suite for TouchDesigner-Linux.
 
 ## Static validation (no sudo, no install)
 
@@ -32,6 +32,18 @@ bash tests/test_distrobox.sh
 Creates a Distrobox container, installs dependencies, clones the repo,
 and runs static validation + dry-run. Add `--additional-flags "--security-opt label=disable"`
 for SELinux systems.
+
+## Live rendering regression test
+
+Use an activated test installation on a graphical session, preferably a virtual
+display with GPU support. Run `./td-install --selftest --full --json` from the
+checkout to exercise the current code with the installed launcher. Run
+`touchdesigner selftest --quick` after regenerating the launcher to test command
+dispatch as well. Check the exit status and look for skipped checks.
+
+When comparing Proton patches, keep the same TD build and GPU. A useful negative
+control is an older DXVK build without the shared texture fixes. A black image
+should fail the shared texture check even if the ordinary Web Render check passes.
 
 ## Manual test matrix
 

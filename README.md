@@ -79,6 +79,7 @@ touchdesigner install            # install another version
 touchdesigner update             # update the installer, the launcher and the fixes
 touchdesigner uninstall          # remove a version, or everything
 touchdesigner doctor             # check the system and the install
+touchdesigner selftest           # open a temporary project and check rendering
 touchdesigner dpi 120            # UI scaling
 touchdesigner pip install numpy  # Python packages
 ```
@@ -129,6 +130,29 @@ touchdesigner dpi 120     # 96/120/144/192, or 'auto'
 See [Troubleshooting](docs/troubleshooting.md#ui-scaling-too-small-or-too-large).
 
 ---
+
+## Test your installation
+
+After activation, run these from a graphical session. A TouchDesigner window
+opens on the current display and closes automatically when the checks finish.
+
+```bash
+touchdesigner selftest                # quick check (also --quick)
+touchdesigner selftest --full         # include Web Render and Engine COMP
+touchdesigner selftest --full --json  # print one JSON report for a bug report
+```
+
+The quick check runs Python inside TD, reads a green pixel from a Constant TOP
+and checks for contrast in a Text TOP. The full check also renders a local
+HTML page with shared textures off and on, then loads a generated .tox in
+TouchEngine and checks its output. A missing shared texture option counts as
+a skip. These checks do not access the webcam or need a web connection.
+
+The command uses the installed `toecollapse.exe` to build a disposable project,
+skips automatic UI patching and removes the test directory afterwards. It can
+also be run as `td-install --selftest`. Exit code 0 means no checks failed,
+1 means a check failed and 2 means the run could not complete. If TD is
+stuck on activation or a dialog, the test window is closed after 3 minutes.
 
 ## Documentation
 

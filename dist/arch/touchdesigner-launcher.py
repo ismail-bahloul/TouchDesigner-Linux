@@ -764,10 +764,13 @@ def run_command(argv):
         }[command]
         print(hint)
         sys.exit(0 if command == "install" else 1)
-    if command in ("doctor", "dpi", "pip", "codemeter"):
+    if command in ("doctor", "selftest", "dpi", "pip", "codemeter"):
         exe = shutil.which("td-install", path=ORIG_ENV.get("PATH")) or "/usr/bin/td-install"
         try:
-            os.execve(exe, [exe, *argv], {**ORIG_ENV, "TD_PROG": "touchdesigner"})
+            env = {**ORIG_ENV, "TD_PROG": "touchdesigner"}
+            if command == "selftest":
+                env["TD_SELFTEST_LAUNCHER"] = "/usr/bin/touchdesigner"
+            os.execve(exe, [exe, *argv], env)
         except OSError as e:
             print(f"touchdesigner: cannot run {exe}: {e}", file=sys.stderr)
             sys.exit(1)
@@ -786,6 +789,7 @@ def main():
         print()
         print("Commands:")
         print("  doctor           Check the system and the install")
+        print("  selftest         Test rendering inside TD (--quick, --full, --json)")
         print("  dpi [value]      UI scaling: 96, 120, 144, 192 or 'auto'")
         print("  pip <args>       pip for TouchDesigner's Python (pip install numpy)")
         print("  codemeter <args> License dongles and network licenses")
@@ -818,9 +822,12 @@ def main():
 
     prune_backups()
     input_path = resolve_path(project)
-    auto_patch_toe_files()
+    testing = os.environ.get("TD_SELFTEST_PROJECT") == input_path and bool(input_path)
+    if not testing:
+        auto_patch_toe_files()
     if (
-        input_path
+        not testing
+        and input_path
         and os.path.isfile(input_path)
         and input_path.lower().endswith(".toe")
     ):

@@ -46,6 +46,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Run system health check and print report",
     )
 
+    action.add_argument(
+        "--selftest", nargs=argparse.REMAINDER, metavar="...",
+        help="Run a temporary TouchDesigner project (--quick, --full, --json)",
+    )
+
     # Mode flags
     mode = parser.add_argument_group("mode")
     mode.add_argument(

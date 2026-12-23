@@ -290,7 +290,7 @@ def test_bare_action_translation():
         == ["--container", "--install", "-n"],
     )
     check("empty argv untouched", mod.translate_action_arg([]) == [])
-    for word, flag in (("doctor", "--diagnose"), ("dpi", "--dpi"), ("pip", "--pip"), ("codemeter", "--codemeter")):
+    for word, flag in (("doctor", "--diagnose"), ("selftest", "--selftest"), ("dpi", "--dpi"), ("pip", "--pip"), ("codemeter", "--codemeter")):
         check(f"{word} → {flag}", mod.translate_action_arg([word, "x"]) == [flag, "x"])
 
 
@@ -1365,7 +1365,7 @@ def test_launcher_script():
             with open(fake, "w") as f:
                 f.write('#!/bin/bash\nprintf "%s|" "$TD_PROG" "$@"\nexit 7\n')
             os.chmod(fake, 0o755)
-            for word in ("install", "update", "uninstall", "doctor", "dpi", "pip", "codemeter"):
+            for word in ("install", "update", "uninstall", "doctor", "selftest", "dpi", "pip", "codemeter"):
                 r = run(word, "a b", "--c")
                 check(f"touchdesigner {word} runs td-install",
                       (r.stdout, r.returncode) == (f"touchdesigner|{word}|a b|--c|", 7))
@@ -1878,6 +1878,145 @@ def test_codemeter_cli_args():
 # =============================================================================
 #  Diagnose output (subprocess)
 # =============================================================================
+
+
+def test_selftest():
+    import io
+    import json
+    from contextlib import redirect_stdout
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from td_lib import selftest
+
+    print("\n── TouchDesigner selftest ──")
+    with tempfile.TemporaryDirectory(prefix="td selftest ") as tmp:
+        base = Path(tmp)
+        exe = base / "TouchDesigner.exe"
+        exe.with_name("toecollapse.exe").touch()
+        install = (base / "launcher", base / "wine64", exe, "proton11")
+        calls = []
+        stamped = []
+
+        def simulate(cmd, **kwargs):
+            calls.append(cmd)
+            work = next(base.glob("selftest-*"))
+            toe = work / "selftest.toe"
+            if cmd[0] == install[1]:
+                dat = (work / "selftest.toe.dir/project1/check.text").read_bytes()
+                compile(dat[27:], "check.text", "exec")
+                stamped.append((work / "selftest.toe.dir/.build").read_text().split()[3])
+                toe.write_bytes(b"test")
+            elif scenario != "missing":
+                count = 6 if (work / "full").exists() else 3
+                checks = [dict(name=str(i), status="pass", detail="ok") for i in range(count)]
+                if scenario == "fail":
+                    checks[1]["status"] = "fail"
+                if scenario == "skip":
+                    checks[-1]["status"] = "skip"
+                if scenario == "partial":
+                    checks.pop()
+                (work / "report.json").write_text(json.dumps(dict(build="2025", checks=checks)))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        def simulate_launch(cmd, toe):
+            if scenario == "timeout":
+                raise OSError("did not finish")
+            return simulate(cmd).returncode
+
+        with (
+            patch.object(selftest, "launch", side_effect=simulate_launch),
+            patch.object(selftest, "TD_BASE_DIR", tmp),
+            patch.object(selftest, "find_installation", return_value=install),
+            patch.object(subprocess, "run", side_effect=simulate),
+            patch.dict(os.environ, DISPLAY=":test"),
+        ):
+            for scenario, expected in (("quick", 0), ("skip", 0), ("fail", 1),
+                                       ("missing", 2), ("partial", 2), ("timeout", 2)):
+                calls.clear()
+                with redirect_stdout(io.StringIO()) as out:
+                    rc = selftest.run_selftest(["--json", "--quick" if scenario == "quick" else "--full"])
+                report = json.loads(out.getvalue())
+                check(f"selftest {scenario} status and cleanup",
+                      rc == expected and ("error" in report) == (expected == 2)
+                      and not list(base.glob("selftest-*")))
+                if scenario == "quick":
+                    check("selftest uses a disposable project and bypasses startup patching",
+                          calls[1][1:4] == ["--no-patch", "--exe", exe]
+                          and len(report["checks"]) == 3)
+                if scenario == "skip":
+                    check("full selftest keeps skipped results",
+                          len(report["checks"]) == 6 and report["checks"][-1]["status"] == "skip")
+            check("selftest project is older than any supported TouchDesigner",
+                  stamped and all(int(b.split(".")[0]) < 2023 for b in stamped))
+            with patch.dict(os.environ, DISPLAY="", WAYLAND_DISPLAY=""), redirect_stdout(io.StringIO()):
+                calls.clear()
+                rc = selftest.run_selftest([])
+            check("selftest refuses to launch without a display", rc == 2 and not calls)
+
+        # A stuck TouchDesigner outlives its launcher: it must be closed on timeout,
+        # without touching another TouchDesigner or the shared wineserver.
+        toe = base / "stuck" / "selftest.toe"
+        started = base / "pids"
+        stub = "exec -a 'C:\\\\TD\\\\bin\\\\{0}' sleep 60"
+        env = {k: v for k, v in os.environ.items() if k != "TD_SELFTEST_PROJECT"}
+        other = subprocess.Popen(["bash", "-c", stub.format("TouchDesigner.exe")], env=env)
+        fake = "\n".join(
+            f"({stub.format(name)}) & echo $! >> '{started}'"
+            for name in ("TouchDesigner.exe", "wineserver")
+        )
+        pids = []
+        try:
+            with patch.object(selftest, "TIMEOUT", 1):
+                try:
+                    selftest.launch(["bash", "-c", fake + "\nsleep 1.5"], toe)
+                    message = ""
+                except OSError as exc:
+                    message = str(exc)
+            pids = [int(p) for p in started.read_text().split()]
+            check("selftest timeout closes its own TouchDesigner",
+                  "did not finish" in message and not selftest.test_processes(toe))
+            check("selftest timeout spares other programs",
+                  other.poll() is None and os.path.exists(f"/proc/{pids[1]}"))
+        finally:
+            other.kill()
+            other.wait()
+            for pid in pids[1:]:
+                os.kill(pid, 9)
+
+
+def test_diagnose_wine():
+    from contextlib import redirect_stderr, redirect_stdout
+    from io import StringIO
+    from unittest.mock import patch
+
+    from td_lib import diagnose
+
+    local = os.path.join(diagnose.TD_BASE_DIR, "runner", "bin", "wine64")
+    aur = "/opt/touchdesigner/wine/bin/wine64"
+    for files, proton, expected in (
+        ({aur}, "", aur),
+        ({local, aur}, "", local),
+        ({local, aur}, "Proton via umu", None),
+    ):
+        with (
+            patch("td_lib.runner.describe_runner", return_value=proton),
+            patch.object(os.path, "isfile", side_effect=files.__contains__),
+            patch.object(subprocess, "run") as run,
+            redirect_stdout(StringIO()) as output,
+            redirect_stderr(StringIO()),
+        ):
+            run.return_value.stdout = "wine-9.0\n"
+            diagnose._check_wine()
+        if expected:
+            check(
+                f"doctor reports Wine from {expected}",
+                run.call_count == 1
+                and run.call_args.args[0] == [expected, "--version"]
+                and "wine-9.0" in output.getvalue(),
+            )
+        else:
+            check("doctor skips wine64 for Proton", not run.called and proton in output.getvalue())
 
 
 def test_diagnose_output():
@@ -2431,15 +2570,18 @@ def test_aur_launcher_keeps_user_prefix():
                 calls.append((os.path.basename(exe), argv[1:], env))
                 raise SystemExit(0)
 
-            for word in ("doctor", "dpi", "pip", "codemeter"):
+            for word in ("doctor", "selftest", "dpi", "pip", "codemeter"):
                 with mock.patch.object(mod.os, "execve", fake_execve), \
                         mock.patch.object(mod, "ORIG_ENV", {"PATH": "/usr/bin"}), \
                         contextlib.suppress(SystemExit):
                     mod.run_command([word, "a b"])
             check("commands go to td-install",
-                  [c[:2] for c in calls] == [("td-install", [w, "a b"]) for w in ("doctor", "dpi", "pip", "codemeter")])
+                  [c[:2] for c in calls] == [("td-install", [w, "a b"]) for w in ("doctor", "selftest", "dpi", "pip", "codemeter")])
             check("td-install does not get the launcher's Wine settings",
-                  [c[2] for c in calls] == [{"PATH": "/usr/bin", "TD_PROG": "touchdesigner"}] * 4)
+                  all(env == {"PATH": "/usr/bin", "TD_PROG": "touchdesigner",
+                              **({"TD_SELFTEST_LAUNCHER": "/usr/bin/touchdesigner"}
+                                 if args[0] == "selftest" else {})}
+                      for _, args, env in calls))
             check("update and uninstall are left to pacman",
                   (exit_code("update"), exit_code("uninstall"), exit_code("install")) == (1, 1, 0))
     finally:
@@ -3938,6 +4080,8 @@ def main():
     test_codemeter_cli_args()
     test_dpi_module()
     test_diagnose_output()
+    test_diagnose_wine()
+    test_selftest()
     test_uninstall_text_selection()
     test_distro_package_lists()
     test_pacman_multilib_config()

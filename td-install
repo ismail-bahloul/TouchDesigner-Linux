@@ -44,6 +44,7 @@ COMMAND_FLAGS = {
     "update": "--update",
     "uninstall": "--uninstall",
     "doctor": "--diagnose",
+    "selftest": "--selftest",
     "dpi": "--dpi",
     "pip": "--pip",
     "codemeter": "--codemeter",
@@ -119,6 +120,11 @@ def main():
             # completed the requested action.
             sys.exit(0)
         # Inside the container: continue with the normal flow below.
+
+    if args.selftest is not None:
+        from td_lib.selftest import run_selftest
+
+        sys.exit(run_selftest(args.selftest))
 
     if args.diagnose:
         run_diagnose()

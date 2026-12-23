@@ -152,7 +152,8 @@ RUNNER_KIND="soda"
 [ -f "${{TD_BASE_DIR%/}}/.runner" ] && RUNNER_KIND="$(cat "${{TD_BASE_DIR%/}}/.runner" 2>/dev/null)"
 # ── Commands: `touchdesigner update`, `touchdesigner pip ...` run the installer ──
 case "$1" in
-  install|update|uninstall|doctor|dpi|pip|codemeter)
+  install|update|uninstall|doctor|selftest|dpi|pip|codemeter)
+    if [ "$1" = selftest ]; then export TD_SELFTEST_LAUNCHER="$0"; fi
     for TD_INSTALL in "$HOME/.local/bin/td-install" "$(command -v td-install 2>/dev/null)" "${{TD_BASE_DIR%/}}/source/td-install"; do
         [ -n "$TD_INSTALL" ] && [ -x "$TD_INSTALL" ] && TD_PROG="touchdesigner" exec "$TD_INSTALL" "$@"
     done
@@ -183,6 +184,7 @@ Commands:
   update            Update the installer, the launcher and the fixes
   uninstall         Remove a version, or everything
   doctor            Check the system and the install
+  selftest          Test rendering inside TD (--quick, --full, --json)
   dpi [value]       UI scaling: 96, 120, 144, 192 or 'auto'
   pip <args>        pip for TouchDesigner's Python (pip install numpy)
   codemeter <args>  License dongles and network licenses
