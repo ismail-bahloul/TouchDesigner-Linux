@@ -6,6 +6,14 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **New installs run on Proton**, with
+  [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton): NVIDIA TOPs, Engine
+  COMP, Web Render and CodeMeter work out of the box. `--runner soda` still installs Soda.
+- **Installs made with `--runner proton11` move to it** with `touchdesigner update`. The license stays.
+- **Projects are not modified anymore on Proton.** The cut letters are fixed in Wine, so
+  `wine_ui_fixes.tox` is only used on Soda.
+- **umu-launcher is installed for you** when your system doesn't have it.
+- Existing Soda installs, containers and the AUR package stay on Soda for now.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.
 

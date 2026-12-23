@@ -90,15 +90,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     opts.add_argument(
         "--runner",
         dest="runner",
-        choices=["soda", "proton11"],
+        choices=["proton", "soda", "proton11"],
         default=None,
         help=(
-            "Wine runner to install. When omitted, an interactive install asks "
-            "(Soda is the default and what scripted installs use). 'soda' is Soda Wine 9. "
-            "'proton11' (experimental) is DAW-GE-Proton11 through umu-launcher: "
-            "adds the NVIDIA CUDA, Flex and Flow TOPs and CodeMeter, needs umu-launcher "
-            "and an NVIDIA GPU for the NVIDIA TOPs. A runner cannot be switched on an "
-            "existing install."
+            "Wine runner for a new install. 'proton' (default) is touchdesigner-proton: "
+            "GE-Proton with fixes for TouchDesigner. 'soda' is the old Soda Wine 9, without "
+            "the NVIDIA TOPs, Engine COMP or CodeMeter. 'proton11' is the old name of 'proton'. "
+            "A runner cannot be switched on an existing install."
         ),
     )
     opts.add_argument(
@@ -106,7 +104,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="nvidia_vfx",
         action="store_true",
         help=(
-            "With --runner proton11: also download NVIDIA's Video Effects SDK "
+            "Also download NVIDIA's Video Effects SDK "
             "(~770 MB) used by the NVIDIA Background / Denoise / Upscaler TOPs"
         ),
     )

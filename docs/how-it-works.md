@@ -16,7 +16,11 @@ This page explains the patches and workarounds applied by the installer and laun
 
 ---
 
-## Wine runner choice: Soda over Proton
+## Wine runner choice
+
+New installs use [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton): GE-Proton plus patches for what broke in TouchDesigner. Its [patch list](https://github.com/ismail-bahloul/touchdesigner-proton/blob/main/patches/README.md) says what each one fixes. The font fix below is not needed there.
+
+### Before: why Soda was the default
 
 **Problem:** Most users trying TD on Linux reach for Proton (via Bottles or Steam) because it's the most well-known Wine distribution. Proton works for many Windows apps, but TD has specific needs that Proton doesn't handle well.
 

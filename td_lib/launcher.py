@@ -147,7 +147,7 @@ fi
 {baked_base}TD_BASE_DIR="${{TD_BASE_DIR:-${{HOME}}/.local/share/touchdesigner-linux}}"
 RUNNER_DIR="${{TD_BASE_DIR%/}}/runner"
 WINE_PREFIX="${{TD_BASE_DIR%/}}/prefix"
-# Runner kind written by td-install: "soda" (default) or "proton11" (--runner proton11)
+# Runner kind written by td-install: "proton11" (Proton) or "soda"
 RUNNER_KIND="soda"
 [ -f "${{TD_BASE_DIR%/}}/.runner" ] && RUNNER_KIND="$(cat "${{TD_BASE_DIR%/}}/.runner" 2>/dev/null)"
 # ── Commands: `touchdesigner update`, `touchdesigner pip ...` run the installer ──
@@ -267,18 +267,20 @@ notify_warn() {{
     command -v notify-send >/dev/null 2>&1 && notify-send -a "TouchDesigner" -u normal -i "TouchDesigner" "TouchDesigner" "$*" 2>/dev/null || true
 }}
 
-# --- Proton runner (td-install --runner proton11): Wine goes through umu-run.
+# --- Proton runner: Wine goes through umu-run.
 # runner/bin/wine64 is a relay to umu-run, so the rest of this script is unchanged.
 if [ "$RUNNER_KIND" = "proton11" ]; then
-    if ! command -v umu-run >/dev/null 2>&1; then
-        notify_fail "umu-run not found. The Proton runner needs umu-launcher (run 'touchdesigner doctor')."
-        exit 1
-    fi
+    # touchdesigner-proton draws the letters whole: projects don't need the font fix
+    grep -q 'TD-Proton' "$RUNNER_DIR/version" 2>/dev/null && NO_PATCH=1
     export PROTONPATH="$RUNNER_DIR"
     export WINEPREFIX="$WINE_PREFIX"
     export GAMEID="${{GAMEID:-umu-default}}"
     [ -f "${{TD_BASE_DIR%/}}/proton11.env" ] && . "${{TD_BASE_DIR%/}}/proton11.env"
     [ -f "${{TD_BASE_DIR%/}}/proton11.user.env" ] && . "${{TD_BASE_DIR%/}}/proton11.user.env"
+    if ! command -v umu-run >/dev/null 2>&1; then
+        notify_fail "umu-run not found. Run 'touchdesigner update' to install it."
+        exit 1
+    fi
 fi
 
 # --- Find wine64 (support both Soda runner and AUR paths) ---

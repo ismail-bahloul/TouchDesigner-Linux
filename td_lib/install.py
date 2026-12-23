@@ -40,23 +40,19 @@ def run_install(args):
         RUNNER_PROTON11,
         choose_runner,
         ensure_runner_compatible,
-        require_umu,
+        RUNNER_NAMES,
+        PROTON_NAME,
+        ensure_umu,
     )
 
-    interactive = (
-        sys.stdin.isatty()
-        and sys.stdout.isatty()
-        and not args.non_interactive
-        and not args.headless
-        and not args.dry_run
-    )
-    runner = choose_runner(getattr(args, "runner", None), interactive)
+    requested = getattr(args, "runner", None)
+    runner = choose_runner(RUNNER_NAMES.get(requested))
     args.runner = runner
     ensure_runner_compatible(runner)
-    if runner == RUNNER_PROTON11 and not args.dry_run:
-        require_umu()
-        info("Runner: DAW-GE-Proton11 via umu-launcher (experimental)")
-        info("Credit: KitsuneDev/daw-proton-ge\n")
+    if runner == RUNNER_PROTON11:
+        info(f"Runner: {PROTON_NAME} (github.com/ismail-bahloul/touchdesigner-proton)\n")
+        if not args.dry_run:
+            ensure_umu()
 
     # Step 1: System packages
     from .distro import detect_distro, install_packages
@@ -78,9 +74,9 @@ def run_install(args):
     info("Step 2/6: Setting up compatibility runtime...")
     if not args.dry_run:
         if runner == RUNNER_PROTON11:
-            from .runner import download_proton11_runner
+            from .runner import download_proton_runner
 
-            download_proton11_runner()
+            download_proton_runner()
         else:
             download_soda_runner()
     print()
@@ -199,8 +195,9 @@ def run_install(args):
 
     # Step 7b: Patch existing .toe files in Wine prefix
     from .patches import patch_toe_projects_in_drive
+    from .runner import needs_font_fix
 
-    if not args.dry_run:
+    if not args.dry_run and needs_font_fix():
         patch_toe_projects_in_drive()
     print()
 

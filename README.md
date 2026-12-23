@@ -31,7 +31,7 @@ paru -S touchdesigner-linux
 > `[multilib]` repository in `/etc/pacman.conf` (uncomment its two lines) and run
 > `sudo pacman -Syu` first, otherwise `paru` cannot resolve the `lib32-*` dependencies.
 
-> 5-10 min, ~3-5 GB disk, auto-cleanup
+> About 13 GB of disk. The AUR package still uses Soda for now (3-5 GB).
 
 > NVIDIA users: install the GPU driver first, then reboot. On SteamOS, the
 > read-only root is disabled automatically (needs your sudo password).
@@ -54,13 +54,11 @@ creates the `touchdesigner-linux` container for you. See
 [docs/container.md](docs/container.md) for how it works, GPU notes and
 limitations.
 
-**Experimental Proton runner** (NVIDIA CUDA, Flex and Flow TOPs, CodeMeter service):
-```bash
-curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --runner proton11
-```
-Needs [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) and about 13 GB of
-disk. Soda stays the default; see [docs/runners.md](docs/runners.md#experimental-the-proton11-runner)
-for what works and what doesn't.
+**Runner:** new installs use [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton),
+GE-Proton with the fixes TouchDesigner needs. Existing Soda installs stay on Soda, and
+`bash -s -- --runner soda` still installs it. See
+[docs/runners.md](docs/runners.md#touchdesigner-proton-the-default-runner) for what works and what
+doesn't.
 
 ---
 

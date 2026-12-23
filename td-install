@@ -255,7 +255,7 @@ def _show_menu(args):
             f"  {Colors.dim}[{Colors.nc}{Colors.white}{Colors.bold}{label:<7}{Colors.nc}{Colors.dim}]{Colors.nc}  {text}"
         )
 
-    _item("Runner", "Soda Wine 9.0-1 (standalone)")
+    _item("Runner", "Proton with TouchDesigner fixes (standalone)")
     _item("GPU", "Vulkan acceleration (3D graphics)")
     _item("Font", "Microsoft core fonts (corefonts)")
     _item("App", "Latest TouchDesigner version installation")

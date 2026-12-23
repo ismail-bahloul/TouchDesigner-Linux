@@ -1,12 +1,10 @@
-"""Experimental Proton runner (``td-install --runner proton11``).
+"""Proton runner: TouchDesigner on touchdesigner-proton, through umu-launcher.
 
-Runs TouchDesigner on **DAW-GE-Proton11** through umu-launcher instead of the
-default Soda Wine 9. Why bother: it is the only runner where the NVIDIA CUDA
-TOPs (Background, Denoise, Upscaler, RTX Video, Video Stream In/Out) and the
-CodeMeter runtime work.
+touchdesigner-proton is GE-Proton plus the fixes TouchDesigner needs, KitsuneDev's
+and ours: https://github.com/ismail-bahloul/touchdesigner-proton
 
-Credit: DAW-GE-Proton is KitsuneDev's fork of GE-Proton, with the DWrite fix
-that lets TouchDesigner start on Wine 11 - https://github.com/KitsuneDev/daw-proton-ge
+Its name on disk (``.runner``, ``proton11.env``) is still ``proton11``: installs made
+with DAW-GE-Proton11-6c keep working, and ``update`` moves them to the new build.
 
 Design: every other module (pip, dpi, patches, CodeMeter, the launcher...)
 calls ``<runner>/bin/wine64 <args>``. Proton cannot be driven that way (it
@@ -14,11 +12,9 @@ needs umu's container), so this module installs small relay scripts at those
 paths that forward to ``umu-run``. Nothing else has to know about Proton.
 """
 
-import hashlib
 import os
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 
@@ -37,6 +33,9 @@ from .utils import (
 RUNNER_SODA = "soda"
 RUNNER_PROTON11 = "proton11"
 RUNNER_KINDS = (RUNNER_SODA, RUNNER_PROTON11)
+_LABELS = {RUNNER_SODA: "Soda", RUNNER_PROTON11: "Proton"}
+# What --runner accepts, and the name on disk
+RUNNER_NAMES = {"proton": RUNNER_PROTON11, "soda": RUNNER_SODA, "proton11": RUNNER_PROTON11}
 
 RUNNER_MARKER = os.path.join(TD_BASE_DIR, ".runner")
 PROTON11_ENV_FILE = os.path.join(TD_BASE_DIR, "proton11.env")
@@ -44,124 +43,21 @@ PROTON11_USER_ENV_FILE = os.path.join(TD_BASE_DIR, "proton11.user.env")
 
 # ── Pinned artifacts ─────────────────────────────────────────────────────────
 
-PROTON11_NAME = "DAW-GE-Proton11-6c"
-PROTON11_URL = (
-    "https://github.com/KitsuneDev/daw-proton-ge/releases/download/"
-    f"{PROTON11_NAME}/{PROTON11_NAME}.tar.gz"
+PROTON_NAME = "TD-Proton11-19-beta2"
+PROTON_URL = (
+    "https://github.com/ismail-bahloul/touchdesigner-proton/releases/download/"
+    f"{PROTON_NAME}/{PROTON_NAME}.tar.gz"
 )
-PROTON11_SHA256 = os.environ.get(
-    "PROTON11_SHA256",
-    "aecf59518c1137028f6c47afc8e497064d6c5d0f206df6ea6d385dd0766f02d5",
-)
+PROTON_SHA256 = "35a4547010d5d460980a7508ce7bb63c96dbe620ebe0d31dc7edf52dfb148cca"
 
-# nvcuda (CUDA bridge) patched for Wine 11: maps shared handles through D3DKMT
-# and no longer destroys live semaphores (see patches/ and docs/runners.md).
-# Built against the exact Wine headers of DAW-GE-Proton11-6c - the wineserver
-# request number is build specific - so it must not be used with another build.
-NVCUDA_PATCHED_URL = os.environ.get(
-    "NVCUDA_PATCHED_URL",
-    "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
-    f"runner-assets/nvcuda-{PROTON11_NAME}.dll.so",
+# umu-launcher's portable build (one Python file), used when the system has no umu-run
+UMU_VERSION = "1.4.4"
+UMU_URL = (
+    "https://github.com/Open-Wine-Components/umu-launcher/releases/download/"
+    f"{UMU_VERSION}/umu-launcher-{UMU_VERSION}-zipapp.tar"
 )
-NVCUDA_PATCHED_SHA256 = os.environ.get(
-    "NVCUDA_PATCHED_SHA256",
-    "825f491545d4c3b22171e3e0a521a65bf3a09c4960475b214495c06b3d91cc77",
-)
-_NVCUDA_REL = os.path.join(
-    "files", "lib", "wine", "nvidia-libs", "nvcuda", "x86_64-windows", "nvcuda.dll.so"
-)
-
-# nvencodeapi64 (the NVENC bridge) with NvEncGetInputFormats fixed: stock, it calls
-# nvEncGetInputFormatCount instead of nvEncGetInputFormats, so it never fills the array
-# and the application sees no supported input format ("Encoding this pixel format is not
-# supported on this GPU" in the Video Stream Out TOP). Built from the exact SveSop/nvenc
-# commit bundled with DAW-GE-Proton11-6c; one line changed, see patches/README.md.
-NVENC_PATCHED_URL = os.environ.get(
-    "NVENC_PATCHED_URL",
-    "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
-    f"runner-assets/nvencodeapi64-{PROTON11_NAME}.dll.so",
-)
-NVENC_PATCHED_SHA256 = os.environ.get(
-    "NVENC_PATCHED_SHA256",
-    "5407994f542ddc92ad140278730d23bf2e9040f4f2ddf6b56b40775ba1b6844b",
-)
-_NVENC_REL = os.path.join(
-    "files", "lib", "wine", "nvidia-libs", "nvenc", "x86_64-windows", "nvencodeapi64.dll.so"
-)
-
-# qcap (Wine's DirectShow video capture) patched to close the camera when the capture
-# graph is stopped. Stock Wine keeps /dev/video0 open for the life of the filter, so
-# after the first deactivation of a Video Device In TOP, or a change of format, the next
-# graph fails with "Failed to set pixel format: Device or resource busy" (issue #35).
-# Built from the exact Wine source of DAW-GE-Proton11-6c (plus its own qcap hotfixes), so
-# only valid for that build. Source, recipe and licence: patches/README.md.
-QCAP_PATCHED_URL = os.environ.get(
-    "QCAP_PATCHED_URL",
-    "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
-    f"runner-assets/qcap-{PROTON11_NAME}.tar.gz",
-)
-QCAP_PATCHED_SHA256 = os.environ.get(
-    "QCAP_PATCHED_SHA256",
-    "3b1ed9e15e52691c4b8c5f1cb95572a1e4dc938f8db5c4190cd852f6c86721d7",
-)
-# (name inside the archive, path inside the runner, sha256 of the patched file)
-_QCAP_FILES = (
-    (
-        "qcap.dll",
-        os.path.join("files", "lib", "wine", "x86_64-windows", "qcap.dll"),
-        "a7c20c52a122e61f86d56ca9ab7d949daee55056cf1c63521877b32a11f031ab",
-    ),
-    (
-        "qcap.so",
-        os.path.join("files", "lib", "wine", "x86_64-unix", "qcap.so"),
-        "9ff591b1b9f78bd0b6d7b84893ef0ba31ac424faad950072756ffdeb5e28a2e2",
-    ),
-)
-
-# TouchDesigner shares D3D11 buffers and textures with Vulkan (Web Render, Engine COMP, NVIDIA
-# Flex and Flow). Three layers needed fixes, all built from the exact sources of
-# DAW-GE-Proton11-6c, and they go on every GPU, not only NVIDIA:
-# - DXVK (d3d11, dxgi): shared and keyed mutex *buffers* (only textures were supported)
-# - dxvk-nvapi (nvapi64): answers the private query 0x09F22ADF that Flex makes at init
-# - Wine (win32u.so, winevulkan.so): Vulkan submits with a keyed mutex failed or hung, and
-#   TouchEngine.exe crashed on AMD (function only found under its KHR name)
-# The five files go in together. Source, recipe and licences: patches/README.md.
-KEYEDMUTEX_PATCHED_URL = os.environ.get(
-    "KEYEDMUTEX_PATCHED_URL",
-    "https://github.com/ismail-bahloul/TouchDesigner-Linux/releases/download/"
-    f"runner-assets/keyedmutex-{PROTON11_NAME}-3.tar.gz",
-)
-KEYEDMUTEX_PATCHED_SHA256 = os.environ.get(
-    "KEYEDMUTEX_PATCHED_SHA256",
-    "42ed3eb1d638f2ca6470c98eb8b61eac0491c53f6265599da723d9a80d46ca7c",
-)
-_KEYEDMUTEX_FILES = (
-    (
-        "d3d11.dll",
-        os.path.join("files", "lib", "wine", "dxvk", "x86_64-windows", "d3d11.dll"),
-        "0413a6751aa0f2c9d49c90c235084c6ea12b62fc642e9792c8fbf4e85878caaa",
-    ),
-    (
-        "dxgi.dll",
-        os.path.join("files", "lib", "wine", "dxvk", "x86_64-windows", "dxgi.dll"),
-        "54cba1a0b0d1b81feec496d3aa1b966095fb2369b792d16b390d14ad09955039",
-    ),
-    (
-        "nvapi64.dll",
-        os.path.join("files", "lib", "wine", "nvapi", "x86_64-windows", "nvapi64.dll"),
-        "74793bf6a9f8c9746cd2bf73142e35def68066b778ccb3a01f9101734acf4bff",
-    ),
-    (
-        "win32u.so",
-        os.path.join("files", "lib", "wine", "x86_64-unix", "win32u.so"),
-        "00fc5785ba77fed1e9750a8d7ccecc6d8bef63c30090ceaa1bde2e01f74764c6",
-    ),
-    (
-        "winevulkan.so",
-        os.path.join("files", "lib", "wine", "x86_64-unix", "winevulkan.so"),
-        "fe23b19de4daa7a832bda0dbc3799ff538df0d5805b1d8c67ab9b999afc3da8a",
-    ),
-)
+UMU_SHA256 = "eb590691841f7fad3fc3ad8fd5db4ccb87849fe7948e62b28ece7a4ee48cc851"
+UMU_DIR = os.path.join(TD_BASE_DIR, "umu")
 
 # NVIDIA Video Effects SDK runtime (Background / Denoise / Upscaler TOPs).
 # Downloaded straight from NVIDIA, never redistributed by this project.
@@ -215,158 +111,96 @@ def ensure_runner_compatible(requested: str) -> None:
     existing = get_runner_kind()
     if existing == requested:
         return
-    error(f"This install already uses the '{existing}' runner, not '{requested}'.")
+    error(f"This install uses {_LABELS[existing]}, not {_LABELS[requested]}.")
     info("Switching runner needs a fresh prefix. Either:")
     info("  - run 'touchdesigner uninstall' first (this also removes your TD license activation), or")
-    info(f"  - install into another directory to keep both: TD_BASE_DIR=~/td-{requested} touchdesigner install --runner {requested}")
+    info(f"  - install into another directory to keep both: TD_BASE_DIR=~/td-{_LABELS[requested].lower()} touchdesigner install --runner {_LABELS[requested].lower()}")
     raise SystemExit(1)
 
 
-def choose_runner(requested: str | None, interactive: bool) -> str:
+def choose_runner(requested: str | None) -> str:
     """Resolve the runner for an install.
 
-    An explicit ``--runner`` wins; an existing prefix keeps its runner; otherwise
-    an interactive install asks, and everything else gets Soda (the default).
+    An explicit ``--runner`` wins; an existing prefix keeps its runner; a new install
+    gets Proton, except in a container (umu starts its own, not tested inside another).
     """
+    from .container import is_container_mode
     from .wine import WINE_PREFIX
 
     if requested:
         return requested
     if os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")):
         return get_runner_kind()
-    if not interactive:
-        return RUNNER_SODA
-    return _pick_runner_menu()
+    return RUNNER_SODA if is_container_mode() else RUNNER_PROTON11
 
 
-_RUNNER_CHOICES = [
-    (
-        RUNNER_SODA,
-        "Soda Wine 9 (default)",
-        "Stable and well tested. No NVIDIA CUDA TOPs.",
-    ),
-    (
-        RUNNER_PROTON11,
-        "Proton 11 (experimental)",
-        "Adds the NVIDIA CUDA TOPs (Background, Denoise, Upscaler, RTX Video),\n"
-        "     Flex, Flow and CodeMeter. Needs umu-launcher, launches are slower.",
-    ),
-]
+def installed_proton_version() -> str:
+    """Name of the installed Proton build (e.g. "DAW-GE-Proton11-6c"), or ""."""
+    from .wine import RUNNER_DIR
 
-
-def _pick_runner_menu() -> str:
-    """Arrow-key menu in the style of the main menu; numbered prompt without a TTY."""
-    import termios
-    import tty
-
-    from .utils import Colors
-
-    print("\nChoose the compatibility runner")
-    print("A runner cannot be switched later without a fresh install\n")
-
-    if not sys.stdin.isatty():
-        for i, (_, title, desc) in enumerate(_RUNNER_CHOICES, 1):
-            print(f"  {i}. {title}")
-            print(f"{Colors.accent}     {desc}{Colors.nc}\n")
-        while True:
-            try:
-                answer = input("  Select option [1]: ").strip() or "1"
-            except (EOFError, KeyboardInterrupt):
-                print()
-                raise SystemExit(1)
-            if answer in ("1", "2"):
-                return _RUNNER_CHOICES[int(answer) - 1][0]
-
-    print("Use ↑ ↓ to navigate, Enter to select\n")
-    cursor = 0
-
-    def _draw() -> list[str]:
-        lines = []
-        for i, (_, title, desc) in enumerate(_RUNNER_CHOICES):
-            marker = "▶" if i == cursor else " "
-            lines.append(f"  {marker}  {i + 1}. {title}")
-            for part in desc.split("\n"):
-                lines.append(f"{Colors.accent}     {part.strip()}{Colors.nc}")
-            if i < len(_RUNNER_CHOICES) - 1:
-                lines.append("")
-        return lines
-
-    lines = _draw()
-    sys.stdout.write("\033[?25l")
-    sys.stdout.flush()
-    for line in lines:
-        print(line)
-    count = len(lines)
-
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
     try:
-        new = termios.tcgetattr(fd)
-        new[tty.LFLAG] &= ~(termios.ICANON | termios.ECHO)
-        new[tty.CC][termios.VMIN] = 1
-        new[tty.CC][termios.VTIME] = 0
-        termios.tcsetattr(fd, termios.TCSADRAIN, new)
-        while True:
-            try:
-                key = sys.stdin.read(1)
-            except (EOFError, KeyboardInterrupt):
-                key = "\x03"
-            if key == "\x03":
-                print()
-                raise SystemExit(1)
-            if key == "\x1b":
-                try:
-                    seq = sys.stdin.read(2)
-                except (EOFError, OSError):
-                    seq = ""
-                if seq == "[A":
-                    cursor = (cursor - 1) % len(_RUNNER_CHOICES)
-                elif seq == "[B":
-                    cursor = (cursor + 1) % len(_RUNNER_CHOICES)
-            elif key in ("1", "2"):
-                cursor = int(key) - 1
-            elif key in ("\r", "\n"):
-                break
-            lines = _draw()
-            for _ in range(count):
-                sys.stdout.write("\033[A")
-            for line in lines:
-                sys.stdout.write(f"\033[K{line}\n")
-            sys.stdout.flush()
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        sys.stdout.write("\033[?25h")
-        sys.stdout.flush()
-    print()
-    return _RUNNER_CHOICES[cursor][0]
+        with open(os.path.join(RUNNER_DIR, "version")) as f:
+            return f.read().split()[-1]
+    except (OSError, IndexError):
+        return ""
+
+
+def needs_font_fix() -> bool:
+    """False on touchdesigner-proton: Wine draws the letters whole, no .tox needed."""
+    return not (get_runner_kind() == RUNNER_PROTON11 and installed_proton_version().startswith("TD-Proton"))
 
 
 def describe_runner() -> str:
     """One-line runner description for --diagnose."""
     if get_runner_kind() != RUNNER_PROTON11:
         return ""
-    umu = shutil.which("umu-run")
-    return f"{PROTON11_NAME} via umu-launcher ({umu or 'umu-run NOT FOUND'})"
+    return f"{installed_proton_version() or 'Proton (not installed)'} via umu-launcher ({find_umu() or 'umu-run NOT FOUND'})"
 
 
 # ── umu-launcher ─────────────────────────────────────────────────────────────
 
 
-def require_umu() -> str:
-    path = shutil.which("umu-run")
+def find_umu() -> str | None:
+    """The system's umu-run, or the portable one installed by :func:`ensure_umu`."""
+    return shutil.which("umu-run") or shutil.which("umu-run", path=UMU_DIR)
+
+
+def ensure_umu() -> str:
+    """Path of ``umu-run``; downloads the portable build when the system has none."""
+    path = find_umu()
     if path:
         return path
-    error("umu-run not found: the proton11 runner needs umu-launcher.")
-    info("  Arch / CachyOS:  sudo pacman -S umu-launcher")
-    info("  Fedora:          sudo dnf install umu-launcher")
-    info("  Other distros:   https://github.com/Open-Wine-Components/umu-launcher")
-    raise SystemExit(1)
+    info(f"Installing umu-launcher {UMU_VERSION} (portable, in {UMU_DIR})...")
+    ensure_dir(TD_BASE_DIR)
+    archive = os.path.join(TD_BASE_DIR, "umu.tar")
+    try:
+        if not download_file(UMU_URL, archive, "umu-launcher", show_progress=False):
+            error("Could not download umu-launcher")
+            raise SystemExit(1)
+        if not verify_checksum(archive, UMU_SHA256):
+            error("umu-launcher checksum mismatch; refusing to use it")
+            raise SystemExit(1)
+        ensure_dir(UMU_DIR)
+        staged = os.path.join(UMU_DIR, "umu-run.new")
+        with tarfile.open(archive) as tar:
+            src = tar.extractfile("umu/umu-run")
+            with open(staged, "wb") as out:
+                shutil.copyfileobj(src, out)
+        os.chmod(staged, 0o755)
+        os.replace(staged, os.path.join(UMU_DIR, "umu-run"))
+    except (OSError, KeyError, tarfile.TarError) as e:
+        error(f"Could not install umu-launcher: {e}")
+        raise SystemExit(1)
+    finally:
+        safe_rm(archive)
+    success("umu-launcher installed")
+    return os.path.join(UMU_DIR, "umu-run")
 
 
 # ── Relay scripts ────────────────────────────────────────────────────────────
 
 _RELAY_WINE64 = """#!/bin/bash
-# Generated by td-install (--runner proton11). Do not edit: it is rewritten by
+# Generated by td-install (Proton runner). Do not edit: it is rewritten by
 # 'touchdesigner update'. Put your own exports in proton11.user.env instead.
 #
 # Relays Wine commands to umu-run + Proton, so everything that calls
@@ -381,19 +215,19 @@ export PRESSURE_VESSEL_FILESYSTEMS_RW="${PRESSURE_VESSEL_FILESYSTEMS_RW:+$PRESSU
 [ -f "$BASE/proton11.env" ] && . "$BASE/proton11.env"
 [ -f "$BASE/proton11.user.env" ] && . "$BASE/proton11.user.env"
 if ! command -v umu-run >/dev/null 2>&1; then
-    echo "umu-run not found: install umu-launcher (needed by the proton11 runner)." >&2
+    echo "umu-run not found. Run 'touchdesigner update' to install it." >&2
     exit 127
 fi
 exec umu-run "$@"
 """
 
 _RELAY_WINEBOOT = """#!/bin/bash
-# Generated by td-install (--runner proton11).
+# Generated by td-install (Proton runner).
 exec "$(dirname "${BASH_SOURCE[0]}")/wine64" wineboot "$@"
 """
 
 _RELAY_WINESERVER = """#!/bin/bash
-# Generated by td-install (--runner proton11).
+# Generated by td-install (Proton runner).
 # Only the calls td-install makes: -k (kill the prefix's processes), -w (wait).
 case "$1" in
     -k|--kill) exec "$(dirname "${BASH_SOURCE[0]}")/wine64" wineboot -k ;;
@@ -404,8 +238,10 @@ esac
 
 # Sourced by the relay scripts and by the launcher (same NVIDIA setup in both,
 # otherwise Proton re-creates the prefix's NVAPI DLLs on every other call).
-_PROTON11_ENV = r"""# Generated by td-install (--runner proton11); rewritten by 'touchdesigner update'.
+_PROTON11_ENV = r"""# Generated by td-install (Proton runner); rewritten by 'touchdesigner update'.
 # Your own settings go in proton11.user.env (never overwritten).
+# The portable umu-run, for systems without the umu-launcher package
+PATH="$PATH:$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/umu"
 if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L 2>/dev/null | grep -q '^GPU '; then
     # nvcuda / nvenc / nvml / nvoptix bridges bundled with the runner, plus NVAPI
     export PROTON_NVIDIA_LIBS="${PROTON_NVIDIA_LIBS-1}"
@@ -472,55 +308,89 @@ def _tail(result, lines: int = 12) -> None:
 # ── Runner download ──────────────────────────────────────────────────────────
 
 
-def download_proton11_runner() -> None:
-    """Download, verify and extract DAW-GE-Proton11, then install the relay scripts."""
+def prefix_in_use() -> bool:
+    """True when a TouchDesigner of this prefix is running (replacing Proton would break it)."""
+    from .wine import WINE_PREFIX
+
+    want = os.path.realpath(WINE_PREFIX)
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                if b"touchdesigner.exe" not in f.read().lower():
+                    continue
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                env = f.read().split(b"\0")
+        except OSError:
+            continue
+        for var in env:
+            if var.startswith(b"WINEPREFIX=") and os.path.realpath(os.fsdecode(var[11:])) == want:
+                return True
+    return False
+
+
+def install_proton_build() -> bool:
+    """Download, verify and put the pinned Proton build in place. False if it could not.
+
+    An older build is only replaced once the new one is fully extracted.
+    """
     from .wine import RUNNER_DIR
 
-    require_umu()
-    ensure_runner_compatible(RUNNER_PROTON11)
+    if installed_proton_version() == PROTON_NAME and os.path.isfile(os.path.join(RUNNER_DIR, "proton")):
+        success(f"{PROTON_NAME} already installed")
+        return True
 
-    installed = os.path.isfile(os.path.join(RUNNER_DIR, "proton")) and os.path.isfile(
-        os.path.join(RUNNER_DIR, "files", "bin", "wine")
-    )
-    if installed:
-        success(f"{PROTON11_NAME} already installed")
-    else:
-        info(f"Downloading {PROTON11_NAME} (~550 MB)...")
-        tarball = os.path.join(TD_BASE_DIR, "proton11-runner.tar.gz")
-        ensure_dir(TD_BASE_DIR)
-        if not download_file(PROTON11_URL, tarball, PROTON11_NAME):
+    info(f"Downloading {PROTON_NAME} (~600 MB)...")
+    ensure_dir(TD_BASE_DIR)
+    tarball = os.path.join(TD_BASE_DIR, "proton-runner.tar.gz")
+    staging = RUNNER_DIR + ".new"
+    previous = RUNNER_DIR + ".old"
+    try:
+        if not download_file(PROTON_URL, tarball, PROTON_NAME):
             error("Failed to download the Proton runner")
-            safe_rm(tarball)
-            raise SystemExit(1)
-        if not verify_checksum(tarball, PROTON11_SHA256):
+            return False
+        if not verify_checksum(tarball, PROTON_SHA256):
             error("Proton runner checksum mismatch; refusing to use it")
-            safe_rm(tarball)
-            raise SystemExit(1)
-
+            return False
         info("Extracting the Proton runner...")
-        if os.path.isdir(RUNNER_DIR):
-            safe_rm(RUNNER_DIR)
-        ensure_dir(RUNNER_DIR)
-        try:
-            subprocess.run(
-                ["tar", "-xzf", tarball, "-C", RUNNER_DIR, "--strip-components=1"],
-                check=True,
-                capture_output=True,
-            )
-        except subprocess.CalledProcessError as e:
-            error(f"Failed to extract the Proton runner: {e.stderr or e}")
-            safe_rm(tarball)
-            raise SystemExit(1)
-        safe_rm(tarball)
-        if not os.path.isfile(os.path.join(RUNNER_DIR, "proton")):
+        safe_rm(staging)
+        ensure_dir(staging)
+        subprocess.run(
+            ["tar", "-xzf", tarball, "-C", staging, "--strip-components=1"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        if not os.path.isfile(os.path.join(staging, "proton")):
             error("Proton runner extraction failed: 'proton' script not found")
-            raise SystemExit(1)
-        success(f"{PROTON11_NAME} installed")
+            return False
+        safe_rm(previous)
+        if os.path.isdir(RUNNER_DIR):
+            os.rename(RUNNER_DIR, previous)
+        try:
+            os.rename(staging, RUNNER_DIR)
+        except OSError:
+            if os.path.isdir(previous):
+                os.rename(previous, RUNNER_DIR)
+            raise
+    except (OSError, subprocess.CalledProcessError) as e:
+        error(f"Failed to install the Proton runner: {getattr(e, 'stderr', None) or e}")
+        return False
+    finally:
+        safe_rm(tarball)
+        safe_rm(staging)
+    safe_rm(previous)
+    success(f"{PROTON_NAME} installed")
+    return True
 
+
+def download_proton_runner() -> None:
+    """Install umu-launcher (if missing), Proton and the relay scripts."""
+    ensure_umu()
+    ensure_runner_compatible(RUNNER_PROTON11)
+    if not install_proton_build():
+        raise SystemExit(1)
     write_relay_scripts()
     set_runner_kind(RUNNER_PROTON11)
-    install_patched_qcap()
-    install_patched_keyedmutex()
 
 
 # ── Prefix + fonts ───────────────────────────────────────────────────────────
@@ -574,14 +444,6 @@ def install_proton_fonts() -> None:
 # ── NVIDIA support ───────────────────────────────────────────────────────────
 
 
-def _sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def nvidia_driver_works() -> bool:
     if not shutil.which("nvidia-smi"):
         return False
@@ -612,157 +474,6 @@ def nvidia_compute_cap() -> str | None:
 def vfx_arch_for_compute_cap(compute_cap: str | None) -> str | None:
     """Map a compute capability to the NVIDIA Video Effects installer, or None."""
     return _COMPUTE_CAP_TO_ARCH.get((compute_cap or "").strip())
-
-
-def _install_patched_lib(name: str, rel: str, url: str, sha256: str, what: str, effect: str, failure: str) -> bool:
-    """Replace one library of the runner with a patched build, keeping the stock file as .orig.
-
-    ``name`` is for messages, ``rel`` the path inside the runner. True if the patched file
-    is in place.
-    """
-    from .wine import RUNNER_DIR
-
-    dest = os.path.join(RUNNER_DIR, rel)
-    if not os.path.isdir(os.path.dirname(dest)):
-        warning(f"This Proton build has no bundled {name}; {failure}")
-        return False
-    if os.path.isfile(dest) and _sha256(dest) == sha256:
-        success(f"Patched {name} already in place")
-        return True
-
-    info(f"Downloading the patched {what}...")
-    tmp = os.path.join(TD_BASE_DIR, f"{name}-patched.dll.so")
-    if not download_file(url, tmp, f"patched {name}", show_progress=False):
-        warning(f"Could not download the patched {name}: {failure}")
-        warning(f"  ({url})")
-        safe_rm(tmp)
-        return False
-    if not verify_checksum(tmp, sha256):
-        error(f"Patched {name} checksum mismatch; not installing it")
-        safe_rm(tmp)
-        return False
-
-    dest_dir = os.path.dirname(dest)
-    backup = dest + ".orig"
-    try:
-        os.chmod(dest_dir, 0o755)
-        if os.path.isfile(dest) and not os.path.exists(backup):
-            shutil.copy2(dest, backup)
-        staged = dest + ".new"
-        shutil.copy2(tmp, staged)
-        os.chmod(staged, 0o755)
-        os.replace(staged, dest)
-    except OSError as e:
-        warning(f"Could not install the patched {name}: {e}")
-        return False
-    finally:
-        safe_rm(tmp)
-    success(f"Patched {name} installed ({effect})")
-    return True
-
-
-def install_patched_nvcuda() -> bool:
-    """Replace the bundled nvcuda with the Wine 11 patched build. True if in place."""
-    return _install_patched_lib(
-        "nvcuda", _NVCUDA_REL, NVCUDA_PATCHED_URL, NVCUDA_PATCHED_SHA256,
-        what="CUDA bridge (nvcuda)", effect="CUDA TOPs enabled",
-        failure="NVIDIA CUDA TOPs will not work",
-    )
-
-
-def install_patched_nvenc() -> bool:
-    """Replace the bundled NVENC bridge with the build that lists the input formats."""
-    return _install_patched_lib(
-        "nvenc", _NVENC_REL, NVENC_PATCHED_URL, NVENC_PATCHED_SHA256,
-        what="NVENC bridge (video encoding)", effect="Video Stream Out can encode",
-        failure="the Video Stream Out TOP will report an unsupported pixel format",
-    )
-
-
-def _install_patched_set(
-    name: str, url: str, sha256: str, files, what: str, effect: str, failure: str
-) -> bool:
-    """Replace several files of the runner with a patched build shipped as one archive.
-
-    ``files`` is a list of (name inside the archive, path inside the runner, sha256).
-    The files depend on each other, so they are replaced together and rolled back
-    together; the stock ones are kept as ``.orig``. True when the patched set is in place.
-    """
-    from .wine import RUNNER_DIR
-
-    targets = [(member, os.path.join(RUNNER_DIR, rel), sha) for member, rel, sha in files]
-    if not all(os.path.isfile(dest) for _, dest, _ in targets):
-        warning(f"This Proton build does not have the files of the {name} fix; {failure}")
-        return False
-    if all(_sha256(dest) == sha for _, dest, sha in targets):
-        success(f"Patched {what} already in place")
-        return True
-
-    info(f"Downloading the patched {what}...")
-    archive = os.path.join(TD_BASE_DIR, f"{name}-patched.tar.gz")
-    if not download_file(url, archive, f"patched {name}", show_progress=False):
-        warning(f"Could not download the patched {name}: {failure}")
-        warning(f"  ({url})")
-        safe_rm(archive)
-        return False
-    if not verify_checksum(archive, sha256):
-        error(f"Patched {name} checksum mismatch; not installing it")
-        safe_rm(archive)
-        return False
-
-    staging = tempfile.mkdtemp(prefix=f".{name}-", dir=TD_BASE_DIR)
-    installed: list[str] = []
-    try:
-        # Read only the expected members, by name: nothing from the archive is
-        # ever written to a path it chose
-        with tarfile.open(archive, "r:gz") as tar:
-            for member, _, sha in targets:
-                src = tar.extractfile(member)
-                if src is None:
-                    raise RuntimeError(f"{member} missing from the archive")
-                with open(os.path.join(staging, member), "wb") as out:
-                    shutil.copyfileobj(src, out)
-                if _sha256(os.path.join(staging, member)) != sha:
-                    raise RuntimeError(f"{member} does not match its pinned checksum")
-
-        for _, dest, _ in targets:
-            backup = dest + ".orig"
-            if not os.path.exists(backup):
-                shutil.copy2(dest, backup)
-        for member, dest, _ in targets:
-            staged = dest + ".new"
-            shutil.copy2(os.path.join(staging, member), staged)
-            os.chmod(staged, 0o755)
-            os.replace(staged, dest)
-            installed.append(dest)
-    except (OSError, RuntimeError, tarfile.TarError) as e:
-        for dest in installed:  # never leave a mismatched set
-            shutil.copy2(dest + ".orig", dest)
-        warning(f"Could not install the patched {name}: {e}")
-        return False
-    finally:
-        safe_rm(staging)
-        safe_rm(archive)
-    success(f"Patched {what} installed ({effect})")
-    return True
-
-
-def install_patched_qcap() -> bool:
-    """Replace the runner's qcap (PE dll + unix library) with the webcam-release build."""
-    return _install_patched_set(
-        "qcap", QCAP_PATCHED_URL, QCAP_PATCHED_SHA256, _QCAP_FILES,
-        what="webcam capture module (qcap)", effect="Video Device In releases the camera",
-        failure="a Video Device In TOP will lock the camera after its first use",
-    )
-
-
-def install_patched_keyedmutex() -> bool:
-    """Replace DXVK, dxvk-nvapi and two Wine libraries with the D3D11 / Vulkan sharing fixes."""
-    return _install_patched_set(
-        "keyedmutex", KEYEDMUTEX_PATCHED_URL, KEYEDMUTEX_PATCHED_SHA256, _KEYEDMUTEX_FILES,
-        what="D3D11 / Vulkan sharing (DXVK, NVAPI, Wine)", effect="Web Render, Engine COMP, NVIDIA Flex and Flow",
-        failure="Web Render shared textures, the Engine COMP on AMD and NVIDIA Flex / Flow will not work",
-    )
 
 
 def install_nvidia_vfx_sdk() -> bool:
@@ -831,16 +542,12 @@ def install_nvidia_vfx_sdk() -> bool:
 def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
     """NVIDIA TOP support. ``vfx``: True = install the SDK, False = skip, None = ask."""
     if not nvidia_driver_works():
-        info("No working NVIDIA driver detected: skipping the NVIDIA TOP support")
+        info("No working NVIDIA driver detected: skipping the NVIDIA Video Effects SDK")
         return
-    info("Setting up NVIDIA CUDA and video encoding support...")
-    install_patched_nvcuda()
-    install_patched_nvenc()
-
     if vfx is None:
         if not interactive:
             info("NVIDIA Background / Denoise / Upscaler TOPs need NVIDIA's Video Effects SDK (~770 MB).")
-            info("  Add it later with: touchdesigner install --runner proton11 --nvidia-vfx")
+            info("  Add it later with: touchdesigner install --nvidia-vfx")
             return
         try:
             answer = input(
@@ -855,11 +562,11 @@ def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
 
 
 def update_proton_runner() -> None:
-    """``--update``: refresh relay scripts / env and re-apply the patched runner files."""
+    """``update``: move to the pinned Proton build and refresh the relay scripts / env."""
+    ensure_umu()
+    if installed_proton_version() != PROTON_NAME and prefix_in_use():
+        warning(f"TouchDesigner is running: close it and run 'touchdesigner update' again to get {PROTON_NAME}")
+    elif not install_proton_build():
+        warning(f"Keeping {installed_proton_version() or 'the current Proton build'}")
     write_relay_scripts()
     success("Runner scripts updated")
-    install_patched_qcap()
-    install_patched_keyedmutex()
-    if nvidia_driver_works():
-        install_patched_nvcuda()
-        install_patched_nvenc()

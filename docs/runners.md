@@ -91,58 +91,47 @@ umu-run "$WINEPREFIX/pfx/drive_c/Program Files/Derivative/TouchDesigner/bin/Touc
 
 <a id="experimental-td-install---runner-proton11"></a>
 
-## Experimental: the proton11 runner
+## touchdesigner-proton, the default runner
 
-The DAW-GE-Proton11-6c recipe above, packaged in the installer. Soda 9 stays the default;
-this is opt-in, for the NVIDIA CUDA TOPs and the CodeMeter service.
+New installs run on [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton):
+GE-Proton with KitsuneDev's patches and ours, built from source on GitHub Actions. It replaces
+the first version of this runner, DAW-GE-Proton11-6c with some files swapped after the download.
 
-```bash
-curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --runner proton11
-```
+- **New install:** nothing to choose. Add `--nvidia-vfx` to also download NVIDIA's Video Effects
+  SDK (~770 MB) without being asked. `--runner soda` installs the old runner.
+- **You installed with `--runner proton11`:** `touchdesigner update` moves you to the new build.
+  The prefix and the license stay.
+- **You are on Soda:** nothing changes, see the trade-offs below.
+- **In a container, or with the AUR package:** still Soda for now.
 
-It asks before downloading NVIDIA's Video Effects SDK (~770 MB). Add `--nvidia-vfx` to download it
-without asking. Without `--runner`, the installer asks which runner you want (Enter = Soda).
-
-Once installed, the same options work with `touchdesigner install`:
-
-```bash
-touchdesigner install --runner proton11 --nvidia-vfx
-```
-
-**Needs** [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (`umu-run` in
-`PATH`: `sudo pacman -S umu-launcher` on Arch, `sudo dnf install umu-launcher` on Fedora). The
-first run also downloads the Steam Linux Runtime (a few hundred MB). Expect about **13 GB** on
-disk (Soda: 3-5 GB). The AUR package is unchanged: it installs Soda and has no `--runner`
-option, so this is for the curl installer.
+Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the Steam Linux Runtime
+(a few hundred MB).
 
 ### What it sets up
 
-- DAW-GE-Proton11-6c from [KitsuneDev's fork](https://github.com/KitsuneDev/daw-proton-ge),
-  checksum pinned, run through umu-launcher.
+- touchdesigner-proton, checksum pinned, in `runner/`.
+- [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), which runs Proton in
+  Valve's container. Your system's `umu-run` is used if there is one, otherwise the portable build
+  goes in `umu/`.
 - A fresh prefix, fonts (`winetricks allfonts`) and the Lucida Console mono font. No DXVK or
   vcrun: Proton manages its own DXVK and re-copies it on every launch.
-- On an NVIDIA GPU: a **patched nvcuda** (the CUDA bridge) and a **patched NVENC bridge**, see
-  [`patches/`](../patches/README.md),
-  and the NVAPI / nvenc / nvml bridges bundled with the runner. For a hybrid laptop, DXVK and
-  vkd3d are limited to the NVIDIA GPU, otherwise Direct3D 12 code can land on the iGPU.
+- For a hybrid laptop, DXVK and vkd3d are limited to the NVIDIA GPU, otherwise Direct3D 12 code
+  can land on the iGPU.
 - Optionally NVIDIA's **Video Effects SDK** runtime (0.7.6), downloaded from NVIDIA for your GPU
   generation (RTX 20 / 30 / 40 / 50 series, checksum pinned). The NVIDIA Background, Denoise and
   Upscaler TOPs need it; it is not a Wine thing, Windows needs it too.
-- Patched **DXVK** (`d3d11`, `dxgi`), **dxvk-nvapi** and **Wine** (`win32u.so`, `winevulkan.so`)
-  builds, on every GPU: Web Render, the Engine COMP and NVIDIA Flex / Flow share D3D11 resources
-  with Vulkan. See [`patches/`](../patches/README.md).
-- A **patched `qcap`** (Wine's webcam capture), so a Video Device In TOP releases the camera when
-  it is deactivated or its format changes, see [`patches/`](../patches/README.md) and issue #35.
-- Small relay scripts at `runner/bin/{wine64,wine,wineboot,wineserver}` that forward to
-  `umu-run`, so `--pip`, `--dpi`, `--codemeter` and the `.toe` font patching keep working
-  unchanged.
-- `.runner` (which runner this install uses), `proton11.env` (managed, rewritten by
-  `touchdesigner update`) and `proton11.user.env` (yours, never overwritten: put `PROTON_LOG=1`
-  and the like there). The launcher reads them.
+- Small relay scripts at `runner/bin/{wine64,wine,wineboot,wineserver}` that forward to `umu-run`,
+  so `pip`, `dpi` and `codemeter` work the same on both runners.
+- `.runner` (which runner this install uses, `proton11` is Proton), `proton11.env` (managed,
+  rewritten by `touchdesigner update`) and `proton11.user.env` (yours, never overwritten: put
+  `PROTON_LOG=1` and the like there). The launcher reads them.
+
+No `wine_ui_fixes.tox` here: Wine draws the letters whole, so your projects are not modified.
 
 ### What was verified
 
-Clean install made by the installer, then the generated launcher, 2026-11-19: CachyOS, KDE
+Checked with the first version of the runner, unless a date says otherwise, and the main ones again on
+touchdesigner-proton (see its [README](https://github.com/ismail-bahloul/touchdesigner-proton)). 2026-11-19: CachyOS, KDE
 Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 
 | Works | Notes |
@@ -152,14 +141,11 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | Video Stream Out TOP to Video Stream In TOP over a local RTSP server | a 640x360 stream comes back in 2 s with real content. NVENC encodes and NVDEC decodes on the GPU. Needs the patched NVENC bridge: the stock one reports `Encoding this pixel format is not supported on this GPU` |
 | NDI Out to NDI In, Spout Out, Python (numpy, cv2, requests, HTTPS) | |
 | Video Device In: deactivating the TOP, reactivating it, changing the format | the camera is released each time: 6 of 6 reactivations and 8 of 8 format changes gave an image. Stock Wine gave 1 of 6 reactivations, and its format-change test never finished (`Device or resource busy`, issue #35) |
-| Font fix (`wine_ui_fixes.tox`) | still needed, the launcher injects it as usual |
 | NVIDIA Flex TOP / Flex Solver COMP | checked 2026-12-06 on that install after `touchdesigner update`, driver 620.85.02. The Flex snippet's particles fall and settle like on Windows (same GPU, positions within 2 %). Needs the patched DXVK, dxvk-nvapi and Wine set: stock, Flex crashes at init |
 | NVIDIA Flow TOP | same check. The 5 examples of the Flow snippet render, no error. Same set: stock, TouchDesigner dies as soon as Flow runs |
 | Web Render TOP | checked 2026-12-07 (TD 2025.33230 and 2025.33500): a local page, an https page and a WebGL demo render. **Use Shared Texture** works too since 1.10.4 (two more DXVK fixes in the same set, see `patches/README.md`); before, it gave a black image |
 | Engine COMP | checked 2026-12-20 (TD 2025.33230): `TouchEngine.exe` loads a small `.tox`, a TOP goes in and comes back with the right colors, TOP and CHOP outputs follow live at about 60 fps, and Reload works. Larger components not tried |
 | Projects stored outside `$HOME` | tried with `/var/tmp`. If TouchDesigner cannot see files on another mount, add `export PRESSURE_VESSEL_FILESYSTEMS_RW=/your/path` to `proton11.user.env` (not tried) |
-
-Existing installs get the NVENC fix and the patched set with `touchdesigner update`.
 
 On the **AMD iGPU** of the same laptop (Radeon Vega, RADV, Mesa 26.3.2), with the NVIDIA card hidden
 from the session, 2026-12-20, TD 2025.33230:
@@ -183,20 +169,15 @@ Intel GPUs and discrete AMD cards were not tried. Reports are welcome.
   even when a default exists. Pick your editor and tick "Set as default app to open Plain text
   document files": it does not ask again, and the choice covers `.txt`, `.frag` and the other
   plain text types. (Seen on Plasma 6; not tried on other desktops.)
-- **Slower launch.** Every Wine call goes through umu's container, about 3.3 s each. Opening an
-  already patched project takes about 23 s from the launcher to a loaded TouchDesigner, against
-  15 s for the bare launch (`touchdesigner --no-patch`). Most of the difference is the font-fix
-  check. A first launch, or a project that is not patched yet, costs more.
+- **Slower launch.** Every Wine call goes through umu's container, about 3.3 s each, and starting
+  TouchDesigner is one of them.
 - **A runner cannot be switched on an existing install.** The installer refuses, because a Wine 9
   prefix upgraded in place by Proton 11 (or the reverse) breaks in ways that are hard to debug.
   Run `touchdesigner uninstall` first (this also removes the TouchDesigner license activation),
-  or install into another directory: `TD_BASE_DIR=~/td-proton touchdesigner install --runner proton11`.
+  or install into another directory: `TD_BASE_DIR=~/td-proton touchdesigner install --runner proton`.
 - **The license is tied to the prefix.** A new prefix has a new Wine machine id, so TouchDesigner
   asks for a key again, the same as after any reinstall (issue #26).
-- **Pinned to one Proton build.** The patched nvcuda, NVENC bridge, qcap and the Flex / Flow set are only valid for DAW-GE-Proton11-6c; see
-  [`patches/README.md`](../patches/README.md) for why and how to rebuild it. The fork has not
-  had a release since 2026-09-13; once the DWrite fix reaches upstream GE-Proton, that is the
-  better target.
+- **Pinned to one Proton build**, tested with TouchDesigner before each update.
 - `touchdesigner codemeter` has not been tried on this runner yet. The CodeMeter service itself
   starts on it (issue #31).
 

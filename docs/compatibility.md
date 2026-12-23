@@ -9,15 +9,15 @@
 | NDI | ✅ | Confirmed working |
 | TDAbleton | ✅ | Confirmed working |
 | TDBitwig | ✅ | Confirmed working |
-| Video Device In | ⚠️ | On the default Soda runner, USB webcams work on first init, but Wine "locks" the device: replug or restart TD to reset. On `--runner proton11` a patched `qcap` releases the camera when the TOP is deactivated or its format changes |
+| Video Device In | ⚠️ | On Soda, USB webcams work on first init, but Wine "locks" the device: replug or restart TD to reset. On Proton a patched `qcap` releases the camera when the TOP is deactivated or its format changes |
 | Virtual webcam (SpoutCam) | ❌ | Windows virtual cameras like SpoutCam are not exposed to the embedded Chromium that browser-based plugins (e.g. MediaPipe) use to grab video, so they never show up in the camera list. Wine has no equivalent for a DirectShow virtual-camera filter. Workaround: a Linux virtual camera (NDI out of TD into a native receiver writing to `v4l2loopback`) |
-| NVIDIA TOPs (Background, Denoise, Upscaler, RTX Video) | ⚠️ | ❌ on the default Soda runner: CUDA/TensorRT fail to initialise. ✅ with the experimental `--runner proton11` (patched nvcuda + NVIDIA Video Effects SDK), see [docs/runners.md](runners.md#experimental-the-proton11-runner) |
-| NVIDIA Flow / Flex TOPs | ⚠️ | ❌ on the default Soda runner. ✅ with the experimental `--runner proton11` on an NVIDIA GPU: it installs patched DXVK, dxvk-nvapi and Wine builds for the D3D11 / Vulkan sharing both use, see [docs/runners.md](runners.md#experimental-the-proton11-runner) |
-| Engine COMP | ⚠️ | ❌ on the default Soda runner: the background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process. ✅ on `--runner proton11` (TOP and CHOP data come back live), on NVIDIA and AMD, see [docs/runners.md](runners.md#experimental-the-proton11-runner) |
-| Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on `--runner proton11` (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
-| Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on `--runner proton11` |
-| WebRender TOP | ⚠️ | ❌ on the default Soda runner: web pages do not render (no errors thrown). ✅ on `--runner proton11` (pages, https, WebGL), with **Use Shared Texture** on or off |
-| AI agents (TDMCP) | ⚠️ | ✅ on `--runner proton11`, not tested on Soda. Two settings to change, see [docs/ai-agents.md](ai-agents.md) |
+| NVIDIA TOPs (Background, Denoise, Upscaler, RTX Video) | ⚠️ | ❌ on Soda: CUDA/TensorRT fail to initialise. ✅ on Proton (patched nvcuda + NVIDIA Video Effects SDK), see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
+| NVIDIA Flow / Flex TOPs | ⚠️ | ❌ on Soda. ✅ on Proton on an NVIDIA GPU: it installs patched DXVK, dxvk-nvapi and Wine builds for the D3D11 / Vulkan sharing both use, see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
+| Engine COMP | ⚠️ | ❌ on Soda: the background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process. ✅ on Proton (TOP and CHOP data come back live), on NVIDIA and AMD, see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
+| Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on Proton (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
+| Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on Proton |
+| WebRender TOP | ⚠️ | ❌ on Soda: web pages do not render (no errors thrown). ✅ on Proton (pages, https, WebGL), with **Use Shared Texture** on or off |
+| AI agents (TDMCP) | ⚠️ | ✅ on Proton, not tested on Soda. Two settings to change, see [docs/ai-agents.md](ai-agents.md) |
 | External installs / integrations | ❓ | Third-party installs, Kinect, extra plugins, and advanced external production pipelines still need broader testing |
 | Python packages (pip) | ⚠️ | Works for pure-Python packages (numpy, opencv, requests). Native extensions (.pyd) may fail under Wine - see troubleshooting |
 | PyTorch (torch, CPU-only) | ⚠️ | Works with `KMP_AFFINITY=disabled` (auto-set in launcher). Tested 2.13.0+cpu on Wine TkG - see [issue #20](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/20) |
@@ -26,7 +26,7 @@
 
 ## Notes
 
-- NVIDIA GPUs are highly recommended. An AMD iGPU was tested with `--runner proton11`, see [docs/runners.md](runners.md#what-was-verified).
+- NVIDIA GPUs are highly recommended. An AMD iGPU was tested on Proton, see [docs/runners.md](runners.md#what-was-verified).
 - Wayland is strongly recommended (X11 may cause launch issues or black screen)
 - The launcher disables native Wayland for Wine (avoids GLXMakeCurrent timing bugs on KDE Plasma 6). TouchDesigner runs through XWayland, which is transparent on modern Wayland desktops. This is a temporary workaround until Wine has reliable native Wayland support.
 - Performance may vary depending on hardware and driver setup.

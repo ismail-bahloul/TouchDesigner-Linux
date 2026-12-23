@@ -3475,7 +3475,7 @@ def test_subprocess_lenient_decode():
 
 
 # =============================================================================
-#  Proton runner (--runner proton11)
+#  Proton runner
 # =============================================================================
 
 
@@ -3558,11 +3558,13 @@ def test_proton11_runner():
     from td_lib.cli import parse_args
 
     # ── CLI ──
-    check("--runner is unset by default (install asks or falls back to soda)", parse_args([]).runner is None)
+    check("--runner is unset by default", parse_args([]).runner is None)
     check(
         "--runner proton11 accepted",
         parse_args(["--runner", "proton11"]).runner == "proton11",
     )
+    check("--runner proton and proton11 are the same runner",
+          runner.RUNNER_NAMES["proton"] == runner.RUNNER_NAMES[parse_args(["--runner", "proton11"]).runner] == "proton11")
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             parse_args(["--runner", "wine7"])
@@ -3581,8 +3583,8 @@ def test_proton11_runner():
 
     # ── Pinned artifacts ──
     hexre = re.compile(r"^[0-9a-f]{64}$")
-    check("Proton runner sha256 is pinned", bool(hexre.match(runner.PROTON11_SHA256)))
-    check("patched nvcuda sha256 is pinned", bool(hexre.match(runner.NVCUDA_PATCHED_SHA256)))
+    check("Proton runner sha256 is pinned", bool(hexre.match(runner.PROTON_SHA256)))
+    check("umu-launcher sha256 is pinned", bool(hexre.match(runner.UMU_SHA256)))
     check(
         "every supported GPU architecture has a pinned SDK sha256",
         all(
@@ -3590,7 +3592,7 @@ def test_proton11_runner():
             for a in set(runner._COMPUTE_CAP_TO_ARCH.values())
         ),
     )
-    check("Proton runner comes from KitsuneDev's release", "KitsuneDev/daw-proton-ge" in runner.PROTON11_URL)
+    check("Proton runner comes from touchdesigner-proton", "ismail-bahloul/touchdesigner-proton" in runner.PROTON_URL)
 
     # ── verify_checksum streams (runner / SDK archives are hundreds of MB) ──
     from td_lib.utils import verify_checksum
@@ -3605,7 +3607,9 @@ def test_proton11_runner():
         launcher.LAUNCHER_PATH,
         launcher.TD_COMMAND,
         runner.TD_BASE_DIR,
+        runner.UMU_DIR,
     )
+    runner.UMU_DIR = os.path.join(tmp, "umu")
     runner.TD_BASE_DIR = tmp  # downloads and markers must never touch the real ~/.local/share
     try:
         big = os.path.join(tmp, "big.bin")
@@ -3616,31 +3620,19 @@ def test_proton11_runner():
         check("verify_checksum accepts a multi-chunk file", verify_checksum(big, digest))
         check("verify_checksum rejects a wrong hash", not verify_checksum(big, "0" * 64))
 
-        # ── Interactive runner choice ──
-        import builtins
-        import io
-        import contextlib
+        # ── Which runner a new install gets ──
+        import td_lib.container as container
 
-        from td_lib import wine as _wine
-
-        def _ask(answers, requested=None, interactive=True):
-            it = iter(answers)
-            real = builtins.input
-            real_prefix = _wine.WINE_PREFIX
-            _wine.WINE_PREFIX = os.path.join(tmp, "no-prefix")  # never the user's real one
-            builtins.input = lambda *_: next(it)
-            try:
-                with contextlib.redirect_stdout(io.StringIO()):
-                    return runner.choose_runner(requested, interactive)
-            finally:
-                builtins.input = real
-                _wine.WINE_PREFIX = real_prefix
-
-        check("choose_runner: explicit --runner wins", _ask([], "proton11") == "proton11")
-        check("choose_runner: non-interactive gives soda", _ask([], None, False) == "soda")
-        check("choose_runner: Enter picks soda", _ask([""]) == "soda")
-        check("choose_runner: 2 picks proton11", _ask(["2"]) == "proton11")
-        check("choose_runner: invalid answer asks again", _ask(["x", "2"]) == "proton11")
+        wine.WINE_PREFIX = os.path.join(tmp, "no-prefix")
+        saved_mode = container.is_container_mode
+        try:
+            container.is_container_mode = lambda: False
+            check("new install: Proton", runner.choose_runner(None) == "proton11")
+            check("new install: --runner soda wins", runner.choose_runner("soda") == "soda")
+            container.is_container_mode = lambda: True
+            check("new install in a container: Soda", runner.choose_runner(None) == "soda")
+        finally:
+            container.is_container_mode = saved_mode
 
         # ── Runner kind marker ──
         runner.RUNNER_MARKER = os.path.join(tmp, ".runner")
@@ -3667,6 +3659,7 @@ def test_proton11_runner():
         os.remove(runner.RUNNER_MARKER)
         check("existing soda prefix: proton11 refused", switch_refused("proton11"))
         check("existing soda prefix: soda allowed", not switch_refused("soda"))
+        check("existing soda prefix stays on soda", runner.choose_runner(None) == "soda")
         runner.set_runner_kind("proton11")
         check("existing proton11 prefix: soda refused", switch_refused("soda"))
         check("existing proton11 prefix: proton11 allowed", not switch_refused("proton11"))
@@ -3766,7 +3759,9 @@ def test_proton11_runner():
             content = f.read()
         check("launcher stays valid bash", subprocess.run(["bash", "-n", launcher.LAUNCHER_PATH]).returncode == 0)
         check("launcher reads the runner kind marker", 'RUNNER_KIND="soda"' in content and "/.runner" in content)
-        check("launcher requires umu-run on the proton11 runner", "command -v umu-run" in content and '"$RUNNER_KIND" = "proton11"' in content)
+        check("launcher requires umu-run on the Proton runner", "command -v umu-run" in content and '"$RUNNER_KIND" = "proton11"' in content)
+        check("launcher looks for umu-run after adding the portable one",
+              content.index("proton11.env\" ] && .") < content.index("command -v umu-run"))
         check("launcher sources the Proton environment files", "proton11.env" in content and "proton11.user.env" in content)
 
         guard = next(l for l in content.splitlines() if l.startswith("if command -v nvidia-smi"))
@@ -3787,284 +3782,138 @@ def test_proton11_runner():
             ".newproject_fix_stamp" in content and '"$RUNNER_KIND" != "proton11"' in content,
         )
 
-        # ── patched nvcuda ──
-        nv_dir = os.path.join(wine.RUNNER_DIR, os.path.dirname(runner._NVCUDA_REL))
-        nv_dest = os.path.join(wine.RUNNER_DIR, runner._NVCUDA_REL)
-        os.makedirs(nv_dir)
-        with open(nv_dest, "wb") as f:
-            f.write(b"original nvcuda")
-        patched_src = os.path.join(tmp, "patched.so")
-        with open(patched_src, "wb") as f:
-            f.write(b"patched nvcuda")
-        with open(patched_src, "rb") as f:
-            patched_sha = hashlib.sha256(f.read()).hexdigest()
+        # ── Proton build: install, upgrade, failures ──
+        import tarfile
 
-        saved_dl, saved_sha = runner.download_file, runner.NVCUDA_PATCHED_SHA256
-        calls = []
+        src = os.path.join(tmp, "src", "TD-Proton-test")
+        os.makedirs(src)
+        for name, text in (("proton", "new"), ("version", f"123 {runner.PROTON_NAME}\n")):
+            with open(os.path.join(src, name), "w") as f:
+                f.write(text)
+        good, broken = os.path.join(tmp, "good.tar.gz"), os.path.join(tmp, "broken.tar.gz")
+        with tarfile.open(good, "w:gz") as tar:
+            tar.add(src, "TD-Proton-test")
+        with open(broken, "wb") as f:
+            f.write(open(good, "rb").read()[:60])
+        umu_src = os.path.join(tmp, "src", "umu-run")
+        with open(umu_src, "w") as f:
+            f.write("#!/bin/bash\necho PORTABLE:$*\n")
+        umu_tar = os.path.join(tmp, "umu-src.tar")
+        with tarfile.open(umu_tar, "w") as tar:
+            tar.add(umu_src, "umu/umu-run")
 
-        def fake_download(url, dest, *a, **kw):
-            calls.append(url)
-            shutil.copy2(patched_src, dest)
-            return True
+        def sha(path):
+            with open(path, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
 
-        try:
-            runner.download_file = fake_download
-            runner.NVCUDA_PATCHED_SHA256 = patched_sha
-            with contextlib.redirect_stdout(io.StringIO()):
-                ok = runner.install_patched_nvcuda()
-            with open(nv_dest, "rb") as f:
-                replaced = f.read() == b"patched nvcuda"
-            with open(nv_dest + ".orig", "rb") as f:
-                kept = f.read() == b"original nvcuda"
-            check("patched nvcuda replaces the bundled one", ok and replaced)
-            check("original nvcuda is kept as .orig", kept)
-            check("patched nvcuda is executable", os.access(nv_dest, os.X_OK))
+        def old_runner():
+            shutil.rmtree(wine.RUNNER_DIR, ignore_errors=True)
+            os.makedirs(wine.RUNNER_DIR)
+            for name, text in (("proton", "old"), ("version", "1 DAW-GE-Proton11-6c\n")):
+                with open(os.path.join(wine.RUNNER_DIR, name), "w") as f:
+                    f.write(text)
 
-            calls.clear()
-            with contextlib.redirect_stdout(io.StringIO()):
-                ok = runner.install_patched_nvcuda()
-            check("patched nvcuda already in place: no re-download", ok and not calls)
-
-            with open(nv_dest, "wb") as f:
-                f.write(b"original nvcuda")
-            runner.NVCUDA_PATCHED_SHA256 = "0" * 64
+        def quiet(func):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_nvcuda()
-            with open(nv_dest, "rb") as f:
-                untouched = f.read() == b"original nvcuda"
-            check("nvcuda with a wrong checksum is not installed", not ok and untouched)
+                try:
+                    return func()
+                except SystemExit:
+                    return "exit"
 
-            # ── Video Effects SDK: never download without a pinned checksum ──
-            calls.clear()
-            saved_vfx, saved_cap, saved_which = runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which
-            try:
-                shutil.rmtree(os.path.join(wine.WINE_PREFIX, "drive_c", "Program Files"))
-                runner.VFX_SHA256 = {**saved_vfx, "ampere": ""}
-                runner.nvidia_compute_cap = lambda: "8.6"
-                runner.shutil.which = lambda name: "/usr/bin/7z"
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                    ok = runner.install_nvidia_vfx_sdk()
-                check("SDK without a pinned checksum is refused, nothing downloaded", not ok and not calls)
-            finally:
-                runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which = (
-                    saved_vfx,
-                    saved_cap,
-                    saved_which,
-                )
-        finally:
-            runner.download_file, runner.NVCUDA_PATCHED_SHA256 = saved_dl, saved_sha
+        served = {}
+        downloads = []
 
-        # ── patched nvenc: NvEncGetInputFormats fix, same single-file mechanism as nvcuda ──
-        nve_dest = os.path.join(wine.RUNNER_DIR, runner._NVENC_REL)
-        os.makedirs(os.path.dirname(nve_dest), exist_ok=True)
-        nve_new, nve_src = b"fixed nvenc", os.path.join(tmp, "nvenc-new.so")
-        with open(nve_src, "wb") as f:
-            f.write(nve_new)
-        saved_nve = (runner.download_file, runner.NVENC_PATCHED_SHA256)
-        quiet_nve = contextlib.redirect_stdout(io.StringIO())
-
-        def nve_stock():
-            if os.path.exists(nve_dest):
-                os.chmod(nve_dest, 0o755)
-            for stale in (nve_dest, nve_dest + ".orig"):
-                if os.path.exists(stale):
-                    os.remove(stale)
-            with open(nve_dest, "wb") as f:
-                f.write(b"stock nvenc")
-
-        try:
-            runner.download_file = lambda url, dest, *a, **k: shutil.copy2(nve_src, dest) and True
-            runner.NVENC_PATCHED_SHA256 = hashlib.sha256(nve_new).hexdigest()
-            nve_stock()
-            with quiet_nve:
-                ok = runner.install_patched_nvenc()
-            check("patched nvenc replaces the bundled one", ok and open(nve_dest, "rb").read() == nve_new)
-            check("stock nvenc is kept as .orig", open(nve_dest + ".orig", "rb").read() == b"stock nvenc")
-            nve_stock()
-            runner.NVENC_PATCHED_SHA256 = "0" * 64
-            with quiet_nve, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_nvenc()
-            check("nvenc with a wrong checksum is not installed", not ok and open(nve_dest, "rb").read() == b"stock nvenc")
-        finally:
-            runner.download_file, runner.NVENC_PATCHED_SHA256 = saved_nve
-        check("nvenc sha256 is pinned", bool(hexre.match(runner.NVENC_PATCHED_SHA256)))
-
-        # ── patched qcap: webcam release fix, a PE dll + unix library pair ──
-        import io
-        import tarfile as _tarfile
-
-        qcap_dir = {
-            "qcap.dll": os.path.join(wine.RUNNER_DIR, "files", "lib", "wine", "x86_64-windows", "qcap.dll"),
-            "qcap.so": os.path.join(wine.RUNNER_DIR, "files", "lib", "wine", "x86_64-unix", "qcap.so"),
-        }
-        for dest in qcap_dir.values():
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-
-        def write_stock():
-            for dest in qcap_dir.values():
-                for stale in (dest, dest + ".orig"):  # every scenario starts from a fresh stock install
-                    if os.path.exists(stale):
-                        os.chmod(stale, 0o755)
-                        os.remove(stale)
-                with open(dest, "wb") as f:
-                    f.write(b"stock " + os.path.basename(dest).encode())
-                os.chmod(dest, 0o555)  # Proton ships them read-only
-
-        new_bytes = {"qcap.dll": b"patched dll", "qcap.so": b"patched so"}
-        sha = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
-        archive = os.path.join(tmp, "qcap-test.tar.gz")
-
-        def make_archive(contents):
-            with _tarfile.open(archive, "w:gz") as tar:
-                for name, data in contents.items():
-                    info = _tarfile.TarInfo(name)
-                    info.size = len(data)
-                    tar.addfile(info, io.BytesIO(data))
-            with open(archive, "rb") as f:
-                return sha(f.read())
-
-        saved_q = (runner.download_file, runner._QCAP_FILES, runner.QCAP_PATCHED_SHA256, os.replace)
-        dl_calls = []
-
-        def qcap_download(url, dest, *a, **kw):
-            dl_calls.append(url)
-            shutil.copy2(archive, dest)
+        def serve(url, dest, *a, **k):
+            downloads.append(url)
+            if url not in served:
+                return False
+            shutil.copy2(served[url], dest)
             return True
 
+        saved_dl = (runner.download_file, runner.PROTON_SHA256, runner.UMU_SHA256, runner.prefix_in_use, runner.find_umu)
         try:
-            runner.download_file = qcap_download
-            runner._QCAP_FILES = tuple(
-                (n, os.path.relpath(qcap_dir[n], wine.RUNNER_DIR), sha(new_bytes[n])) for n in ("qcap.dll", "qcap.so")
-            )
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = make_archive(new_bytes)
-            quiet = contextlib.redirect_stdout(io.StringIO())
-            with quiet:
-                ok = runner.install_patched_qcap()
-            got = {n: open(d, "rb").read() for n, d in qcap_dir.items()}
-            check("patched qcap: both files replaced", ok and got == new_bytes)
-            check(
-                "patched qcap: stock files kept as .orig",
-                all(open(d + ".orig", "rb").read() == b"stock " + os.path.basename(d).encode() for d in qcap_dir.values()),
-            )
-            check("patched qcap: files are executable", all(os.access(d, os.X_OK) for d in qcap_dir.values()))
-            check("patched qcap: no staging leftovers", not any(f.endswith(".new") for d in qcap_dir.values() for f in os.listdir(os.path.dirname(d))))
+            runner.download_file = serve
+            old_runner()
+            check("font fix still needed with the old Proton build", runner.needs_font_fix())
+            check("Proton upgrade: failed download keeps the old build",
+                  quiet(runner.install_proton_build) is False and runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            served[runner.PROTON_URL] = good
+            check("Proton upgrade: wrong checksum keeps the old build",
+                  quiet(runner.install_proton_build) is False and runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            served[runner.PROTON_URL], runner.PROTON_SHA256 = broken, sha(broken)
+            check("Proton upgrade: broken archive keeps the old build",
+                  quiet(runner.install_proton_build) is False and runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            served[runner.PROTON_URL], runner.PROTON_SHA256 = good, sha(good)
 
-            dl_calls.clear()
-            with quiet:
-                ok = runner.install_patched_qcap()
-            check("patched qcap already in place: no re-download", ok and not dl_calls)
+            runner.find_umu = lambda: "/usr/bin/umu-run"
+            runner.prefix_in_use = lambda: True
+            quiet(runner.update_proton_runner)
+            check("update while TouchDesigner runs: the build is not replaced", runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            runner.prefix_in_use = lambda: False
+            quiet(runner.update_proton_runner)
+            check("update moves DAW-GE-Proton to touchdesigner-proton",
+                  runner.installed_proton_version() == runner.PROTON_NAME and os.access(os.path.join(bin_dir, "wine64"), os.X_OK))
+            check("no font fix with touchdesigner-proton", not runner.needs_font_fix())
+            line = next(l for l in content.splitlines() if "NO_PATCH=1" in l and "TD-Proton" in l)
+            for name, expected in ((runner.PROTON_NAME, "1"), ("DAW-GE-Proton11-6c", "")):
+                with open(os.path.join(wine.RUNNER_DIR, "version"), "w") as f:
+                    f.write(f"1 {name}\n")
+                r = subprocess.run(["bash", "-c", f'NO_PATCH=""; {line}; echo "$NO_PATCH"'], capture_output=True, text=True,
+                                   env={**base_env, "RUNNER_DIR": wine.RUNNER_DIR})
+                check(f"launcher: {name} {'opens projects untouched' if expected else 'still gets the font fix'}", r.stdout.strip() == expected)
+            with open(os.path.join(wine.RUNNER_DIR, "version"), "w") as f:
+                f.write(f"1 {runner.PROTON_NAME}\n")
+            check("Proton install leaves nothing behind",
+                  not any(n.endswith((".new", ".old")) or n == "proton-runner.tar.gz" for n in os.listdir(tmp)))
+            downloads.clear()
+            check("Proton already installed: no download", quiet(runner.install_proton_build) is True and not downloads)
 
-            # wrong archive checksum -> nothing is touched
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = "0" * 64
-            with quiet, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_qcap()
-            check("patched qcap: wrong archive checksum is refused", not ok and open(qcap_dir["qcap.so"], "rb").read() == b"stock qcap.so")
-
-            # archive that does not contain what the code pinned -> refused
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = make_archive({"qcap.dll": b"something else", "qcap.so": new_bytes["qcap.so"]})
-            with quiet, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_qcap()
-            check(
-                "patched qcap: a member that does not match its pinned checksum is refused",
-                not ok and open(qcap_dir["qcap.dll"], "rb").read() == b"stock qcap.dll",
-            )
-
-            # second replacement fails -> the first one is rolled back (never a mismatched pair)
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = make_archive(new_bytes)
-            real_replace, count = os.replace, []
-
-            def flaky_replace(src, dst):
-                count.append(dst)
-                if len(count) == 2:
-                    raise OSError("disk full")
-                return real_replace(src, dst)
-
-            os.replace = flaky_replace
+            # Portable umu-launcher
+            runner.find_umu = saved_dl[4]
+            real_path = os.environ["PATH"]
+            os.environ["PATH"] = os.path.join(tmp, "empty")
             try:
-                with quiet, contextlib.redirect_stderr(io.StringIO()):
-                    ok = runner.install_patched_qcap()
+                served[runner.UMU_URL] = umu_tar
+                check("umu-launcher: wrong checksum is refused", quiet(runner.ensure_umu) == "exit" and runner.find_umu() is None)
+                runner.UMU_SHA256 = sha(umu_tar)
+                want = os.path.join(runner.UMU_DIR, "umu-run")
+                check("umu-launcher is installed when missing", quiet(runner.ensure_umu) == want == runner.find_umu())
+                downloads.clear()
+                check("umu-launcher already there: no download", quiet(runner.ensure_umu) == want and not downloads)
             finally:
-                os.replace = real_replace
-            check(
-                "patched qcap: a failure half way restores the stock pair",
-                not ok and all(open(d, "rb").read() == b"stock " + os.path.basename(d).encode() for d in qcap_dir.values()),
-            )
-
-            # a build without qcap is left alone
-            for d in qcap_dir.values():
-                os.chmod(d, 0o755)
-                os.remove(d)
-            with quiet, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_qcap()
-            check("patched qcap: a runner without qcap is skipped", not ok)
+                os.environ["PATH"] = real_path
+            os.rename(os.path.join(fakebin, "umu-run"), os.path.join(fakebin, "umu-run.off"))
+            tools = os.path.join(tmp, "tools")  # a PATH without the system's umu-run
+            os.makedirs(tools)
+            for t in ("bash", "dirname", "grep"):
+                os.symlink(shutil.which(t), os.path.join(tools, t))
+            check("relay uses the portable umu-run when the system has none",
+                  "PORTABLE:cmd /c exit" in relay("wine64", ["cmd", "/c", "exit"], {"PATH": tools}).stdout)
+            os.rename(os.path.join(fakebin, "umu-run.off"), os.path.join(fakebin, "umu-run"))
+            check("relay prefers the system's umu-run", "ARGS:x" in relay("wine64", ["x"]).stdout)
         finally:
-            runner.download_file, runner._QCAP_FILES, runner.QCAP_PATCHED_SHA256, os.replace = saved_q
+            runner.download_file, runner.PROTON_SHA256, runner.UMU_SHA256, runner.prefix_in_use, runner.find_umu = saved_dl
 
-        check("qcap archive sha256 is pinned", bool(hexre.match(runner.QCAP_PATCHED_SHA256)))
-        check("qcap file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._QCAP_FILES))
+        # A running TouchDesigner is recognised by its command line and prefix
+        for prefix, expected in ((wine.WINE_PREFIX, True), (os.path.join(tmp, "other"), False)):
+            proc = subprocess.Popen(["bash", "-c", "read", "C:\\TouchDesigner.exe"], stdin=subprocess.PIPE,
+                                    env={**base_env, "WINEPREFIX": prefix})
+            try:
+                check(f"prefix_in_use: {'this' if expected else 'another'} prefix", runner.prefix_in_use() is expected)
+            finally:
+                proc.communicate(b"\n")
 
-        # ── patched keyed mutex set (D3D11 / Vulkan sharing): DXVK, dxvk-nvapi and two Wine libraries ──
-        km_dests = {m: os.path.join(wine.RUNNER_DIR, rel) for m, rel, _ in runner._KEYEDMUTEX_FILES}
-        km_new = {m: b"patched " + m.encode() for m in km_dests}
-        for dest in km_dests.values():
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            for stale in (dest, dest + ".orig"):
-                if os.path.exists(stale):
-                    os.chmod(stale, 0o755)
-                    os.remove(stale)
-            with open(dest, "wb") as f:
-                f.write(b"stock " + os.path.basename(dest).encode())
-            os.chmod(dest, 0o555)
-        saved_km = (runner.download_file, runner._KEYEDMUTEX_FILES, runner.KEYEDMUTEX_PATCHED_SHA256)
+        # The Video Effects SDK is never downloaded without a checksum
+        saved_vfx = (runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which, runner.download_file)
         try:
-            runner.download_file = qcap_download
-            runner._KEYEDMUTEX_FILES = tuple((m, rel, sha(km_new[m])) for m, rel, _ in saved_km[1])
-            runner.KEYEDMUTEX_PATCHED_SHA256 = make_archive(km_new)
-            with contextlib.redirect_stdout(io.StringIO()):
-                ok = runner.install_patched_keyedmutex()
-            check(
-                "patched keyed mutex set: all five files replaced",
-                ok and all(open(d, "rb").read() == km_new[m] for m, d in km_dests.items()),
-            )
-            check(
-                "patched keyed mutex set: stock files kept as .orig",
-                all(open(d + ".orig", "rb").read() == b"stock " + os.path.basename(d).encode() for d in km_dests.values()),
-            )
+            runner.VFX_SHA256 = {**saved_vfx[0], "ampere": ""}
+            runner.nvidia_compute_cap = lambda: "8.6"
+            runner.shutil.which = lambda name, **k: "/usr/bin/7z"
+            downloads.clear()
+            runner.download_file = serve
+            check("Video Effects SDK without a pinned checksum is refused", quiet(runner.install_nvidia_vfx_sdk) is False and not downloads)
         finally:
-            runner.download_file, runner._KEYEDMUTEX_FILES, runner.KEYEDMUTEX_PATCHED_SHA256 = saved_km
-        check(
-            "keyed mutex set targets DXVK, NVAPI and the Wine unix libraries",
-            sorted(os.path.relpath(os.path.dirname(rel), os.path.join("files", "lib", "wine")) for _, rel, _ in runner._KEYEDMUTEX_FILES)
-            == ["dxvk/x86_64-windows", "dxvk/x86_64-windows", "nvapi/x86_64-windows", "x86_64-unix", "x86_64-unix"],
-        )
-        check("keyed mutex archive sha256 is pinned", bool(hexre.match(runner.KEYEDMUTEX_PATCHED_SHA256)))
-        check("keyed mutex file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._KEYEDMUTEX_FILES))
-        import inspect
-
-        km_install = inspect.getsource(runner.download_proton11_runner)
-        check("keyed mutex set is installed with the runner, on every GPU", "install_patched_keyedmutex()" in km_install)
-        steps = ("write_relay_scripts", "install_patched_qcap", "install_patched_keyedmutex",
-                 "install_patched_nvcuda", "install_patched_nvenc", "nvidia_driver_works")
-        saved_steps = {s: getattr(runner, s) for s in steps}
-        try:
-            for gpu in (False, True):
-                calls: list[str] = []
-                for s in steps[:-1]:
-                    setattr(runner, s, lambda s=s: calls.append(s))
-                runner.nvidia_driver_works = lambda gpu=gpu: gpu
-                with contextlib.redirect_stdout(io.StringIO()):
-                    runner.update_proton_runner()
-                name = "NVIDIA" if gpu else "no NVIDIA"
-                check(f"--update installs the keyed mutex set ({name})", calls.count("install_patched_keyedmutex") == 1)
-                check(f"--update installs nvcuda / nvenc only with NVIDIA ({name})",
-                      ("install_patched_nvcuda" in calls, "install_patched_nvenc" in calls) == (gpu, gpu))
-        finally:
-            for s, f in saved_steps.items():
-                setattr(runner, s, f)
+            runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which, runner.download_file = saved_vfx
 
         # ── nvidia_driver_works(): the exit code alone proves nothing ──
         saved_path = os.environ["PATH"]
@@ -4083,16 +3932,16 @@ def test_proton11_runner():
         runner.set_runner_kind("soda")
         check("describe_runner is empty on soda", runner.describe_runner() == "")
         runner.set_runner_kind("proton11")
-        check("describe_runner names the Proton build", runner.PROTON11_NAME in runner.describe_runner())
+        check("describe_runner names the Proton build", runner.PROTON_NAME in runner.describe_runner())
 
         env = dict(base_env)
         env["TD_BASE_DIR"] = os.path.join(tmp, "dry-run-base")
         r = subprocess.run(
             [sys.executable, "-I", os.path.join(os.path.dirname(__file__), "..", "td-install"),
-             "--install", "--dry-run", "--headless", "--runner", "proton11"],
+             "--install", "--dry-run", "--headless"],
             capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
         )
-        check("td-install --runner proton11 --dry-run exits cleanly", r.returncode == 0)
+        check("dry run of a new install: exits cleanly, on Proton", r.returncode == 0 and runner.PROTON_NAME in r.stderr)
     finally:
         (
             runner.RUNNER_MARKER,
@@ -4102,6 +3951,7 @@ def test_proton11_runner():
             launcher.LAUNCHER_PATH,
             launcher.TD_COMMAND,
             runner.TD_BASE_DIR,
+            runner.UMU_DIR,
         ) = saved
         shutil.rmtree(tmp, ignore_errors=True)
 
