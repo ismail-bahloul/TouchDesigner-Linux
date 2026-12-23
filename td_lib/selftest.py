@@ -16,7 +16,6 @@ from .utils import TD_BASE_DIR
 from .wine import RUNNER_DIR, WINE_PREFIX, wine_path
 
 
-AUR_LAUNCHER = Path("/usr/bin/touchdesigner")
 TIMEOUT = 180
 
 
@@ -51,7 +50,7 @@ def build_project(folder: Path) -> Path:
 def find_installation():
     """Use the same TD build for toecollapse and the actual test."""
     launcher = Path(os.environ.get("TD_SELFTEST_LAUNCHER", LAUNCHER_PATH))
-    if launcher.is_file() and launcher != AUR_LAUNCHER:
+    if launcher.is_file():
         from .pip import _version_key
 
         override = Path(os.environ.get("TOUCHDESIGNER_EXE_OVERRIDE", ""))
@@ -64,14 +63,7 @@ def find_installation():
         if not exe:
             raise OSError("No TouchDesigner installation found in the Wine prefix")
         return launcher, Path(RUNNER_DIR, "bin/wine64"), exe, get_runner_kind()
-    if Path("/opt/touchdesigner/wine/bin/wine64").is_file():
-        return (
-            AUR_LAUNCHER,
-            Path("/opt/touchdesigner/wine/bin/wine64"),
-            Path("/opt/touchdesigner/td/bin/TouchDesigner.exe"),
-            "soda (AUR)",
-        )
-    raise OSError("Launcher missing. Install TouchDesigner and launch it once first.")
+    raise OSError("TouchDesigner is not installed. Run: touchdesigner install")
 
 
 def test_processes(toe, proc=Path("/proc")):
@@ -149,10 +141,7 @@ def execute(folder, full, launcher, wine, exe, runner):
     )
     if not toe.is_file() or not toe.stat().st_size:
         raise OSError("toecollapse did not create the test project")
-    cmd = [launcher]
-    if launcher != AUR_LAUNCHER:
-        cmd.append("--no-patch")
-    cmd.extend(["--exe", exe, toe])
+    cmd = [launcher, "--no-patch", "--exe", exe, toe]
     returncode = launch(cmd, toe)
     report = folder / "report.json"
     if returncode or not report.is_file():

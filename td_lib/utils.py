@@ -350,13 +350,17 @@ def ensure_dir(path: str):
 _SAFE_RM_BLOCKLIST = frozenset({"/", "/home", "/etc", "/usr", "/opt", "/var", "/bin", "/sbin", "/lib", "/lib64", "/usr/local"})
 
 
+# Installed by the AUR package
+PACKAGE_COMMAND = "/usr/bin/touchdesigner"
+
+
 def install_command(args: str = "", env: str = "") -> str:
     """The install command to show to the user, with ``args`` and ``env`` in the right place.
 
-    ``touchdesigner`` only exists once an install went through, so before that
-    (and on the AUR package, where pacman owns it) this is the one-liner.
+    ``touchdesigner`` only exists once an install went through (or with the AUR
+    package), so before that this is the one-liner.
     """
-    if os.path.exists(os.path.expanduser("~/.local/bin/touchdesigner")):
+    if any(map(os.path.exists, (os.path.expanduser("~/.local/bin/touchdesigner"), PACKAGE_COMMAND))):
         return " ".join(filter(None, (env, "touchdesigner install", args)))
     return " ".join(filter(None, (f"curl -sSL {INSTALL_SH_URL} |", env, "bash -s --", args)))
 

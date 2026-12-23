@@ -66,12 +66,9 @@ is nothing new.
   `pkgrel=1`. The AUR source tarball is `v${pkgver}`, so a `pkgrel`-only change
   could not be published without a tag; shipping a new version is simpler and
   keeps `pkgver` == tag.
-- **TouchDesigner itself changed** - nothing to do: the weekly `bump-td`
-  workflow updates `_td_ver`, increments `pkgrel`, checks that the package
-  builds, and pushes to the AUR.
-- **Soda, DXVK or winetricks changed** - update the version and the hash in both
-  `td_lib/wine.py` and `dist/arch/PKGBUILD`, then regenerate `.SRCINFO`. The test
-  suite fails if they differ.
+- **TouchDesigner itself changed** - nothing to do: the tool finds the latest version online.
+- **touchdesigner-proton or umu-launcher changed** - update the name or version and the hash in
+  `td_lib/runner.py`.
 
 ## Fixing a release
 

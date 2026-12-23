@@ -25,13 +25,14 @@ curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/m
 **Arch Linux (AUR):**
 ```bash
 paru -S touchdesigner-linux
+touchdesigner install
 ```
 
 > The package needs 32-bit Wine libraries. On a fresh Arch install, enable the
 > `[multilib]` repository in `/etc/pacman.conf` (uncomment its two lines) and run
 > `sudo pacman -Syu` first, otherwise `paru` cannot resolve the `lib32-*` dependencies.
 
-> About 13 GB of disk. The AUR package still uses Soda for now (3-5 GB).
+> About 13 GB of disk (3-5 GB on the old Soda runner).
 
 > NVIDIA users: install the GPU driver first, then reboot. On SteamOS, the
 > read-only root is disabled automatically (needs your sudo password).
@@ -83,35 +84,44 @@ touchdesigner pip install numpy  # Python packages
 ```
 
 On an install older than 1.11, run `td-install --update` once to get these commands.
-`td-install` and its options still work. With the AUR package, `install`, `update` and
-`uninstall` are left to pacman.
+`td-install` and its options still work.
 
 An update first brings the installer itself up to date (the copy the one-liner keeps in
 `~/.local/share/touchdesigner-linux/source`) and restarts with it, so fixes made since your
 install are applied. Then it regenerates the launcher, winetricks, DXVK (or the Proton runner
 files) and UI fixes. No need to reinstall TD or recreate the Wine prefix. Offline, it goes on
-with the version you have; `--no-self-update` keeps the current one on purpose. The AUR package
-is updated by pacman instead.
+with the version you have; `--no-self-update` keeps the current one on purpose. With the AUR
+package, pacman updates the installer.
 
 **Note:** a full uninstall removes everything, including your TouchDesigner license activation (`ins*.dat`) - you will need to re-enter your license key after reinstalling. The uninstaller warns you before deleting it.
 
 ### Arch Linux (AUR)
 
+The package contains the `touchdesigner` command. TouchDesigner itself is in your home, like with
+the one-liner.
+
 **Update**
 ```bash
 paru -Syu
+touchdesigner update
 ```
 
 **Uninstall**
 ```bash
+touchdesigner uninstall
 paru -R touchdesigner-linux
 ```
+
+**Coming from a package older than 2.0:** TouchDesigner was inside the package. Run
+`touchdesigner install` once after the update. Your license and settings are kept.
 
 ---
 
 ## First Launch
 
-The font fix (`wine_ui_fixes.tox`) is injected into `.toe` files on launch.
+On Proton there is nothing to do: enter your license, that's it.
+
+On Soda, the font fix (`wine_ui_fixes.tox`) is injected into `.toe` files on launch.
 The **license activation screen** loads before any `.toe`, so text may look broken.
 
 1. Launch TD → license screen (missing text is **normal**)

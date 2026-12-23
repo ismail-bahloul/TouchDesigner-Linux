@@ -1,5 +1,9 @@
 # Patches
 
+These patches are now built into [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton/tree/main/patches),
+which has the current versions. Nothing here is used by the installer anymore. The notes stay for
+what each one fixes and how it was found, on DAW-GE-Proton11-6c.
+
 - [`nvcuda-wine11-d3dkmt.patch`](#nvcuda-wine11-d3dkmtpatch): the NVIDIA CUDA TOPs on Proton 11.
 - [`qcap-release-on-stop.patch`](#qcap-release-on-stoppatch): Video Device In keeps working after the TOP is deactivated.
 - [`nvenc-getinputformats.patch`](#nvenc-getinputformatspatch): the Video Stream Out TOP can encode.

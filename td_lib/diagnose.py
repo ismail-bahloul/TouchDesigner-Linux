@@ -190,22 +190,18 @@ def _check_wine():
     if proton_desc:
         # wine64 is a relay to umu-run here: its --version would report umu, not Wine
         print(f"  Runner: {proton_desc}")
-    else:
-        for wine64 in (local_wine, "/opt/touchdesigner/wine/bin/wine64"):
-            if not os.path.isfile(wine64):
-                continue
-            try:
-                result = subprocess.run(
-                    [wine64, "--version"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=True,
-                )
-                print(f"  Runner: {result.stdout.strip()}")
-            except (OSError, subprocess.SubprocessError):
-                warning(f"  Runner: {wine64} (version check failed)")
-            break
+    elif os.path.isfile(local_wine):
+        try:
+            result = subprocess.run(
+                [local_wine, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=True,
+            )
+            print(f"  Runner: {result.stdout.strip()}")
+        except (OSError, subprocess.SubprocessError):
+            warning(f"  Runner: {local_wine} (version check failed)")
 
     if os.path.isdir(prefix_dir):
         print(f"  Prefix: {prefix_dir}")
@@ -219,7 +215,6 @@ def _check_td_versions():
     info("Installed TouchDesigner versions:")
     found = False
 
-    # Check Wine prefix (curl install method)
     drive_c = os.path.join(TD_BASE_DIR, "prefix", "drive_c")
     if os.path.isdir(drive_c):
         for root, dirs, files in os.walk(drive_c):
@@ -231,21 +226,8 @@ def _check_td_versions():
                     version_str = version or "(unknown version)"
                     print(f"  {install_dir} \u2192 {version_str}")
 
-    # Check AUR package path
-    aur_td = "/opt/touchdesigner/td"
-    if os.path.isdir(aur_td):
-        for root, dirs, files in os.walk(aur_td):
-            for f in files:
-                if f.lower() == "touchdesigner.exe":
-                    found = True
-                    version = _detect_td_version(os.path.join(root, f))
-                    version_str = version or "(unknown version)"
-                    print(f"  /opt/touchdesigner/td/ \u2192 {version_str}")
-
     if not found:
-        warning(
-            "  No TouchDesigner.exe found (checked Wine prefix and /opt/touchdesigner)"
-        )
+        warning("  No TouchDesigner.exe found in the Wine prefix")
 
     print()
 

@@ -1,8 +1,6 @@
 name: aur
 
-# Publishes the AUR package when a GitHub release is published. bump-td.yml
-# only pushes to the AUR when TouchDesigner itself changes, so before this
-# a new version of the tool never reached the AUR on its own (1.9.0 was missed).
+# Publishes the AUR package when a GitHub release is published.
 #
 # Pre-releases (such as `runner-assets`) are ignored. Requires the repository
 # secret `AUR_SSH_KEY`; without it the push is skipped.

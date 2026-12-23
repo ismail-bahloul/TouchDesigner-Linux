@@ -14,23 +14,19 @@ jobs:
   weekly-smoke:
     name: Weekly smoke - real deps install
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: 24.04 is where Proton's container needs our AppArmor profile
+    runs-on: ubuntu-24.04
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
       - uses: actions/checkout@v4
-      - name: Enable i386 and install Wine + deps
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            python3 curl wget xz-utils cabextract unzip p7zip-full innoextract \
-            wine64 wine32 libunwind8 libunwind8:i386 xvfb file coreutils ca-certificates 2>&1 | tail -5
+      # The install brings the rest
+      - name: Virtual display
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb >/dev/null
       - name: Run static tests first
         run: python3 tests/test_static.py
       - name: Run full install (virtual display)
         run: |
-          # xvfb gives Wine a display so MS installers (vcrun2022) can run;
           # --non-interactive since stdin is not a TTY here.
           #
           # Wine in CI occasionally loses its wineserver mid-install (seen as
@@ -63,32 +59,13 @@ jobs:
             exit 1
           fi
           echo "✅ TD installed: $TD_EXE"
-      - name: Verify no vcrun conflict in logs
-        run: |
-          LOG_DIR="$HOME/.local/share/touchdesigner-linux/logs"
-          if [ -d "$LOG_DIR" ]; then
-            latest_log=$(ls -t "$LOG_DIR"/*.log 2>/dev/null | head -1)
-            if [ -n "$latest_log" ]; then
-              if grep -qi "conflict\|vcrun2019.*already installed" "$latest_log"; then
-                echo "❌ vcrun conflict detected!"
-                tail -30 "$latest_log"
-                exit 1
-              else
-                echo "✅ No vcrun conflict"
-              fi
-              if grep -qi "error" "$latest_log"; then
-                echo "⚠️  Errors in log (may be expected in headless CI)"
-                grep -i "error" "$latest_log"
-              fi
-            fi
-          fi
       - name: Diagnose
-        run: td-install --diagnose 2>&1 | head -40
+        run: ~/.local/bin/touchdesigner doctor 2>&1 | head -60
 
   # ── Real install on Arch, then the AUR package build ──
   # Covers what the unit tests cannot: the pacman path end to end (including
   # enabling [multilib], which is where v1.10.7 and v1.10.8 both failed), then
-  # `makepkg` on the same tree. Weekly only: it downloads ~3 GB.
+  # the AUR package from the same tree. Weekly only: it downloads ~3 GB.
   weekly-arch:
     name: Weekly smoke - real Arch install + AUR build
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -96,13 +73,14 @@ jobs:
     timeout-minutes: 120
     container:
       image: archlinux:latest
+      # Proton runs in its own container (bubblewrap), which Docker blocks by default
+      options: --privileged
     steps:
       - name: Bootstrap the container
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel git python sudo xorg-server-xvfb xorg-xauth >/dev/null
-          # makepkg refuses to run as root, so use a normal user for the
-          # install and the package build, like the real AUR flow.
+          # A normal user, like a real install
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chmod 440 /etc/sudoers.d/builder
@@ -132,19 +110,24 @@ jobs:
           grep -q '^\[multilib\]' /etc/pacman.conf && echo "[multilib] was enabled"
           runuser -u builder -- env HOME=/home/builder \
             /home/builder/.local/bin/td-install --diagnose 2>&1 | tail -20
-      - name: Build the AUR package
-        env:
-          AUR_DIR: ${{ github.workspace }}/dist/arch
+      - name: Update it with the AUR package
         run: |
-          runuser -u builder -- env HOME=/home/builder AUR_DIR="$AUR_DIR" bash -c '
+          .github/scripts/build_aur.sh
+          runuser -u builder -- env HOME=/home/builder bash -c '
             set -euo pipefail
-            cd "$AUR_DIR"
-            # td-install deletes the installer it downloaded (~2 GB freed),
-            # so there is nothing to reuse: makepkg fetches it again, which
-            # also covers the source-download path a paru/yay user hits.
-            xvfb-run -a makepkg -f --noconfirm
-            ls -la ./*.pkg.tar.zst
+            touchdesigner update --non-interactive
+            touchdesigner --version | grep "Installed TouchDesigner"
           '
+
+  # The package is small: build and install it on every pull request.
+  aur-package:
+    name: AUR package
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/build_aur.sh
 
   distro-detect:
     name: Distro detect - ${{ matrix.distro.name }}

@@ -371,7 +371,19 @@ def install_packages(distro: DistroInfo) -> None:
 # ── Pacman ───────────────────────────────────────────────────────────────────
 
 
+def _pacman_missing() -> bool:
+    """True unless pacman says every package is there (the AUR package depends on them)."""
+    try:
+        return subprocess.run(["pacman", "-T", *PACMAN_PACKAGES], capture_output=True).returncode != 0
+    except OSError:
+        return True
+
+
 def _install_pacman() -> None:
+    if not _pacman_missing():
+        success("Required packages already installed")
+        return
+
     # SteamOS (and forks like HoloISO) ship a read-only root filesystem:
     # pacman cannot write until it is disabled. The signal is the
     # distro-specific tool itself, not the ID - keying on it covers every

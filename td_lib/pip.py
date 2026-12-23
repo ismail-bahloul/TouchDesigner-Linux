@@ -30,9 +30,7 @@ def _version_key(name: str) -> tuple[int, ...]:
 def find_td_python() -> str | None:
     """Return the path to TouchDesigner's embedded ``python.exe``.
 
-    Searches these locations in order:
-    1. Standard curl install: ``$WINE_PREFIX/drive_c/Program Files/TouchDesigner*/``
-    2. AUR install: ``/opt/touchdesigner/td/``
+    Searches ``$WINE_PREFIX/drive_c/Program Files/TouchDesigner*/`` first.
 
     With several TouchDesigner versions in the prefix, the newest one wins, the same
     version the launcher starts (``TOUCHDESIGNER_EXE_OVERRIDE`` is honored too).
@@ -64,15 +62,7 @@ def find_td_python() -> str | None:
         except PermissionError:
             pass
 
-    # 2. AUR install path
-    for aur_path in [
-        "/opt/touchdesigner/td/bin/python.exe",
-        "/opt/touchdesigner/td/python.exe",
-    ]:
-        if os.path.isfile(aur_path):
-            candidates.append(aur_path)
-
-    # 3. Broader fallback search in Wine prefix
+    # 2. Broader fallback search in Wine prefix
     if not candidates and os.path.isdir(program_files):
         for root, dirs, files in os.walk(program_files):
             for f in files:
@@ -86,19 +76,14 @@ def _find_wine64() -> str | None:
     """Find the wine64 binary.
 
     Checks in order:
-    1. Soda Wine runner (curl install): ``~/.local/share/.../runner/bin/wine64``
-    2. AUR install: ``/opt/touchdesigner/wine/bin/wine64``
-    3. System PATH
+    1. The installed runner: ``~/.local/share/.../runner/bin/wine64``
+    2. System PATH
 
     Returns the path or ``None``.
     """
-    candidates = [
-        os.path.join(RUNNER_DIR, "bin", "wine64"),
-        "/opt/touchdesigner/wine/bin/wine64",
-    ]
-    for c in candidates:
-        if os.path.isfile(c):
-            return c
+    wine64 = os.path.join(RUNNER_DIR, "bin", "wine64")
+    if os.path.isfile(wine64):
+        return wine64
     # Fallback: check PATH
     return shutil.which("wine64")
 

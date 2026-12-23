@@ -32,16 +32,16 @@ from .wine import WINE_PREFIX
 PREF_KEY = "dats.texteditor"
 PREF_VALUE = r"C:\windows\system32\winebrowser.exe"
 
-# Fallback for AUR installs
-AUR_PREFIX = os.path.expanduser("~/.local/share/touchdesigner-linux/prefix")
+# With another TD_BASE_DIR and no prefix there yet
+DEFAULT_PREFIX = os.path.expanduser("~/.local/share/touchdesigner-linux/prefix")
 
 
 def _find_prefix() -> str:
     """Find the Wine prefix directory."""
     if os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")):
         return WINE_PREFIX
-    if os.path.isdir(os.path.join(AUR_PREFIX, "drive_c")):
-        return AUR_PREFIX
+    if os.path.isdir(os.path.join(DEFAULT_PREFIX, "drive_c")):
+        return DEFAULT_PREFIX
     return WINE_PREFIX
 
 

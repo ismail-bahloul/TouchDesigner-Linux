@@ -13,12 +13,20 @@ All notable changes to this project are documented here.
 - **Projects are not modified anymore on Proton.** The cut letters are fixed in Wine, so
   `wine_ui_fixes.tox` is only used on Soda.
 - **umu-launcher is installed for you** when your system doesn't have it.
-- Existing Soda installs, containers and the AUR package stay on Soda for now.
+- **The AUR package only contains the `touchdesigner` command.** TouchDesigner is installed in your
+  home with `touchdesigner install`, by the same code as the one-liner, so it gets Proton too and
+  `install`, `update` and `uninstall` work. Coming from an older package, run
+  `touchdesigner install` once: your license and settings are kept.
+- Existing Soda installs and containers stay on Soda for now.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.
 
 ### Fixed
 
+- **Proton could not start on Ubuntu 24.04** and the distros based on it
+  (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its
+  own `umu-run`.
+- **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.
 - **Docs: `touchdesigner install` does not recreate a container removed with

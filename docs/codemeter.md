@@ -169,8 +169,7 @@ anything - `msiexec` is never invoked. The launcher also auto-starts
 
 **CodeMeter is never installed automatically.** The installer never runs
 TouchDesigner's "Install Runtime for Dongle Licensing" option (TD is
-extracted, not executed), and the AUR package does not ship the runtime
-either. It only ever appears in the prefix when you run
+extracted, not executed). It only ever appears in the prefix when you run
 `touchdesigner codemeter install <path>` explicitly, and
 `touchdesigner codemeter remove` removes it again. This keeps the default
 setup free of the runtime's startup cost (the "Checking CodeMeter

@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Detect a new TouchDesigner release and bump the pinned version.
+"""Detect a new TouchDesigner release and add it to the offline version list.
 
-Used by .github/workflows/bump-td.yml. The tool itself already resolves the
-latest version online at install time; this keeps the *packaging* in sync:
-
-- ``dist/arch/PKGBUILD``   -> ``_td_ver`` (and ``pkgrel++``)
-- ``dist/arch/.SRCINFO``   -> regenerated lines for the new source
-- ``td_lib/touchdesigner.py`` -> newest entry in ``FALLBACK_VERSIONS``
+Used by .github/workflows/bump-td.yml. The tool finds the latest version online at
+install time; ``FALLBACK_VERSIONS`` in ``td_lib/touchdesigner.py`` is what it uses
+when Derivative's website cannot be read.
 
 Exit code is always 0 (a scheduled job must not fail just because there is
 nothing to do). The outcome is reported through ``$GITHUB_OUTPUT``:
@@ -23,8 +20,6 @@ import sys
 import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PKGBUILD = os.path.join(REPO, "dist", "arch", "PKGBUILD")
-SRCINFO = os.path.join(REPO, "dist", "arch", ".SRCINFO")
 TD_PY = os.path.join(REPO, "td_lib", "touchdesigner.py")
 
 VERSION_RE = re.compile(r"20\d{2}\.\d{4,6}")
@@ -79,10 +74,10 @@ def main() -> int:
         print(f"Unexpected version format {latest!r}; skipping.")
         return finish(False)
 
-    pkgbuild = open(PKGBUILD).read()
-    m = re.search(r"^_td_ver=([\w.]+)", pkgbuild, re.M)
+    tdpy = open(TD_PY).read()
+    m = re.search(r'FALLBACK_VERSIONS = \[\n\s*"([\d.]+)"', tdpy)
     if not m:
-        print("Could not parse _td_ver from PKGBUILD; skipping.")
+        print("Could not parse FALLBACK_VERSIONS; skipping.")
         return finish(False)
     current = m.group(1)
 
@@ -96,37 +91,8 @@ def main() -> int:
         print(f"Installer for {latest} is not reachable; skipping.")
         return finish(False)
 
-    # --- PKGBUILD: bump _td_ver and pkgrel ---
-    pkgbuild = re.sub(r"^_td_ver=[\w.]+", f"_td_ver={latest}", pkgbuild, count=1, flags=re.M)
-
-    def _bump_pkgrel(mm: "re.Match") -> str:
-        return f"pkgrel={int(mm.group(1)) + 1}"
-
-    pkgbuild, n = re.subn(r"^pkgrel=(\d+)", _bump_pkgrel, pkgbuild, count=1, flags=re.M)
-    if not n:
-        print("Could not parse pkgrel from PKGBUILD; skipping.")
-        return finish(False)
-    open(PKGBUILD, "w").write(pkgbuild)
-
-    # --- .SRCINFO: same two fields + the source filename/URL ---
-    srcinfo = open(SRCINFO).read()
-    srcinfo = re.sub(r"^\tpkgrel = \d+", f"\tpkgrel = {int(re.search(r'^pkgrel=(\d+)', pkgbuild, re.M).group(1))}", srcinfo, count=1, flags=re.M)
-    if current not in srcinfo:
-        print(f".SRCINFO does not mention {current}; refusing to edit it.")
-        return finish(False)
-    srcinfo = srcinfo.replace(current, latest)
-    open(SRCINFO, "w").write(srcinfo)
-
-    # --- FALLBACK_VERSIONS: prepend the new version ---
-    tdpy = open(TD_PY).read()
-    if f'"{latest}"' not in tdpy:
-        tdpy = re.sub(
-            r"(FALLBACK_VERSIONS = \[\n)",
-            lambda mm: mm.group(1) + f'    "{latest}",\n',
-            tdpy,
-            count=1,
-        )
-        open(TD_PY, "w").write(tdpy)
+    start = m.start(1) - 1  # the opening quote
+    open(TD_PY, "w").write(f'{tdpy[:start]}"{latest}",\n    {tdpy[start:]}')
 
     print(f"Bumped TouchDesigner {current} -> {latest}")
     return finish(True, latest)

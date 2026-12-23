@@ -62,8 +62,6 @@ touchdesigner uninstall --container-remove
 After `--container-remove`, use `touchdesigner install --container` to get the container
 back. Without `--container`, the install would go on the host.
 
-With the AUR package, `touchdesigner install` is left to pacman: use the first command above.
-
 The container is named `touchdesigner-linux` and uses `ubuntu:24.04` by
 default. Both are overridable:
 
@@ -130,7 +128,7 @@ it works from the host.
 ## Launching
 
 A `touchdesigner` command is installed in `~/.local/bin` (symlink to the
-launcher, same as the AUR package's `/usr/bin/touchdesigner`). It works
+launcher). It works
 from the host *and* from inside the container - with the shim it re-enters
 the container when needed:
 

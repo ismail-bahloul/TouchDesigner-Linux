@@ -9,6 +9,7 @@ Safe to run anywhere: no sudo, no Wine, no system modifications.
 import atexit
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -338,14 +339,19 @@ def test_install_command():
     from unittest import mock
 
     print("\n\u2500\u2500 Install command shown in messages \u2500\u2500")
+    from td_lib import utils
     from td_lib.utils import install_command
 
     home = tempfile.mkdtemp()
+    package = os.path.join(home, "usr-bin-touchdesigner")
     try:
-        with mock.patch.dict(os.environ, {"HOME": home}):
+        with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(utils, "PACKAGE_COMMAND", package):
             shown = install_command("--container", env="TD_BASE_DIR=/x")
             check("before the first install: the one-liner",
                   shown.startswith("curl -sSL https://") and shown.endswith("install.sh | TD_BASE_DIR=/x bash -s -- --container"))
+            open(package, "w").close()
+            check("with the AUR package: touchdesigner install", install_command() == "touchdesigner install")
+            os.remove(package)
             os.makedirs(os.path.join(home, ".local", "bin"))
             open(os.path.join(home, ".local", "bin", "touchdesigner"), "w").close()
             check("once installed: touchdesigner install",
@@ -1298,10 +1304,6 @@ def test_launcher_script():
             "NVIDIA guard tests the driver (nvidia-smi -L)",
             "nvidia-smi -L" in content,
         )
-        check(
-            "toeexpand has AUR fallback path",
-            "/opt/touchdesigner/td/bin/toeexpand.exe" in content,
-        )
         check("launcher is executable", os.access(path, os.X_OK))
 
         check("WAYLAND_DISPLAY cleared", 'export WAYLAND_DISPLAY=""' in content)
@@ -1311,7 +1313,6 @@ def test_launcher_script():
         check("PYTHONPATH set for user site", 'PYTHONPATH' in content and 'steamuser' in content)
         check("find_wine64 function", 'find_wine64()' in content)
         check("WINE64_BIN variable", 'WINE64_BIN=' in content)
-        check("AUR fallback path", '/opt/touchdesigner/wine/bin/wine64' in content)
 
         # CLI: flags answered without launching TD; unknown flags rejected
         from td_lib import __version__
@@ -2069,11 +2070,9 @@ def test_diagnose_wine():
     from td_lib import diagnose
 
     local = os.path.join(diagnose.TD_BASE_DIR, "runner", "bin", "wine64")
-    aur = "/opt/touchdesigner/wine/bin/wine64"
     for files, proton, expected in (
-        ({aur}, "", aur),
-        ({local, aur}, "", local),
-        ({local, aur}, "Proton via umu", None),
+        ({local}, "", local),
+        ({local}, "Proton via umu", None),
     ):
         with (
             patch("td_lib.runner.describe_runner", return_value=proton),
@@ -2207,26 +2206,6 @@ def test_distro_package_lists():
         "PACMAN_PACKAGES has 32-bit libunwind", "lib32-libunwind" in PACMAN_PACKAGES
     )
 
-    # The AUR package and td-install keep two lists of Arch packages. A
-    # dependency landing in only one of them is how libunwind went missing
-    # from the AUR (#44), so keep them in sync here.
-    repo = os.path.join(os.path.dirname(__file__), "..")
-    pkgbuild = open(os.path.join(repo, "dist", "arch", "PKGBUILD")).read()
-    m = re.search(r"^depends=\((.*?)^\)", pkgbuild, re.S | re.M)
-    check("AUR depends parsed", bool(m))
-    aur_deps = set(re.findall(r"'([^']+)'", m.group(1))) if m else set()
-
-    # python is the interpreter running td-install; git only serves --update.
-    allowed_aur_only = {"python", "git"}
-    check(
-        "AUR depends are installed on Arch by td-install",
-        aur_deps - set(PACMAN_PACKAGES) <= allowed_aur_only,
-    )
-    check(
-        "AUR declares every 32-bit lib td-install installs",
-        {p for p in PACMAN_PACKAGES if p.startswith("lib32-")} <= aur_deps,
-    )
-
 
 def test_pacman_multilib_config():
     print("\n\u2500\u2500 pacman [multilib] handling \u2500\u2500")
@@ -2353,166 +2332,6 @@ def test_progress_bar_format():
     check("progress 100% is all equals", len(bar100) == bar_len)
 
 
-# =============================================================================
-#  AUR launcher parity - the AUR python launcher must not drift from the bash
-#  launcher's font-fix behaviors (this class of drift caused real user bugs)
-# =============================================================================
-
-
-def test_aur_launcher_parity():
-    print("\n\u2500\u2500 AUR launcher font-fix parity \u2500\u2500")
-    repo = os.path.join(os.path.dirname(__file__), "..")
-    path = os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")
-    with open(path) as f:
-        src = f.read()
-
-    check("AUR launcher uses /opt/touchdesigner paths", 'PREFIX = "/opt/touchdesigner"' in src)
-    check(
-        "AUR launcher has version-aware detection",
-        "_tree_fingerprint" in src and "fix_fp" in src and "injected_fp" in src,
-    )
-    check(
-        "AUR launcher fingerprints .text/.table only",
-        'name.endswith(".text")' in src and 'name.endswith(".table")' in src,
-    )
-    check(
-        "AUR launcher replaces stale fix (not merge)",
-        "rmtree(dst, ignore_errors=True)" in src,
-    )
-    check(
-        "AUR launcher filters stale .toc entries",
-        '"wine_ui_fixes" not in ln' in src,
-    )
-    check(
-        "AUR launcher auto-patches NewProject + startup",
-        "auto_patch_toe_files" in src
-        and "newproject.toe" in src.lower()
-        and "startupfilename" in src,
-    )
-
-    # License preservation: the package ProgramData copy must never overwrite
-    # the user's activated licenses, and the backup must happen before it.
-    # Scope the call-order checks to main() so function definitions don't match.
-    main_src = src[src.index("def main()"):]
-    check(
-        "AUR launcher skips Derivative in copy_programdata",
-        'if item.lower() == "derivative":' in src
-        and "continue  # user license data" in src,
-    )
-    check(
-        "AUR launcher backs up license before copy_programdata",
-        main_src.index("had_license = backup_license()")
-        < main_src.index("copy_programdata()"),
-    )
-    check(
-        "AUR launcher restores license after wineboot",
-        main_src.index("ensure_wine_ready()")
-        < main_src.index("if had_license:")
-        < main_src.index("restore_license()"),
-    )
-
-
-def test_aur_launcher_license_preservation():
-    print("\n── AUR launcher license preservation (behavioral) ──")
-    import importlib.util
-
-    repo = os.path.join(os.path.dirname(__file__), "..")
-    launcher_path = os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")
-    spec = importlib.util.spec_from_file_location("aur_launcher_test", launcher_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    tmp = tempfile.mkdtemp(prefix="td_aur_lic_test_")
-    try:
-        data_pd = os.path.join(tmp, "data", "ProgramData")
-        user_pd = os.path.join(
-            tmp, "home", ".local", "share", "touchdesigner-linux",
-            "prefix", "drive_c", "ProgramData",
-        )
-
-        # Package ships a default Derivative/ins2.dat + an unrelated file
-        pkg_der = os.path.join(data_pd, "Derivative")
-        os.makedirs(pkg_der)
-        with open(os.path.join(pkg_der, "ins2.dat"), "w") as f:
-            f.write("PACKAGE-DEFAULT")
-        with open(os.path.join(data_pd, "other.txt"), "w") as f:
-            f.write("other")
-
-        # User prefix has an activated license + other state
-        user_der = os.path.join(user_pd, "Derivative")
-        os.makedirs(user_der)
-        with open(os.path.join(user_der, "ins2.dat"), "w") as f:
-            f.write("USER-ACTIVATED")
-        with open(os.path.join(user_pd, "state.txt"), "w") as f:
-            f.write("state")
-
-        # Point the launcher's globals at the fake tree
-        mod.DATA_DIR = os.path.join(tmp, "data")
-        fake_prefix = os.path.join(
-            tmp, "home", ".local", "share", "touchdesigner-linux", "prefix"
-        )
-        mod.WINE_PREFIX = fake_prefix
-        # LICENSE_DIR is computed at import time; repoint it too
-        mod.LICENSE_DIR = os.path.join(
-            fake_prefix, "drive_c", "ProgramData", "Derivative"
-        )
-
-        # New behavior: copy_programdata must skip Derivative
-        mod.copy_programdata()
-        with open(os.path.join(user_der, "ins2.dat")) as f:
-            check("copy_programdata preserves user license (skips Derivative)",
-                  f.read() == "USER-ACTIVATED")
-        check("copy_programdata still copies other package files",
-              os.path.isfile(os.path.join(user_pd, "other.txt")))
-
-        # Sanity: the old behavior (plain copy2 into Derivative) would clobber
-        shutil.copy2(os.path.join(pkg_der, "ins2.dat"), os.path.join(user_der, "ins2.dat"))
-        with open(os.path.join(user_der, "ins2.dat")) as f:
-            check("old behavior would overwrite the license (sanity)",
-                  f.read() == "PACKAGE-DEFAULT")
-
-        # Backup/restore round-trip must survive a wineboot that clears
-        # Derivative (wineboot doesn't touch the sibling .bak)
-        with open(os.path.join(user_der, "ins2.dat"), "w") as f:
-            f.write("USER-ACTIVATED")
-        mod.backup_license()
-        shutil.rmtree(user_der)  # simulate wineboot clearing Derivative
-        mod.restore_license()
-        with open(os.path.join(user_der, "ins2.dat")) as f:
-            check("backup/restore survives Derivative wipe",
-                  f.read() == "USER-ACTIVATED")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def _load_aur_launcher(tmp, name):
-    """Import the AUR launcher with every path pointed inside ``tmp``."""
-    import importlib.util
-
-    path = os.path.join(
-        os.path.dirname(__file__), "..", "dist", "arch", "touchdesigner-launcher.py"
-    )
-    env = dict(os.environ)
-    try:
-        os.environ["HOME"] = os.path.join(tmp, "home")
-        spec = importlib.util.spec_from_file_location(name, path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.environ.clear()
-        os.environ.update(env)
-    opt = os.path.join(tmp, "opt")
-    mod.PREFIX = opt
-    mod.TD_DIR = os.path.join(opt, "td")
-    mod.DXVK_DIR = os.path.join(opt, "dxvk")
-    mod.DATA_DIR = os.path.join(opt, "data")
-    mod.FIX_FILE = os.path.join(opt, "wine_ui_fixes.tox")
-    mod.LUCIDA_SRC = os.path.join(opt, "lucon.ttf")
-    mod.WINE = os.path.join(opt, "wine64")
-    mod.WINEBOOT = os.path.join(opt, "wineboot")
-    return mod
-
-
 def _put(path, text=""):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -2523,240 +2342,6 @@ def _put(path, text=""):
 def _cat(path):
     with open(path) as f:
         return f.read()
-
-
-def test_aur_launcher_keeps_user_prefix():
-    print("\n── AUR launcher keeps the user's prefix (behavioral) ──")
-    import contextlib
-    import io
-    from unittest import mock
-
-    tmp = tempfile.mkdtemp(prefix="td_aur_prefix_")
-    try:
-        mod = _load_aur_launcher(tmp, "aur_prefix_test")
-        check("AUR launcher test runs in a sandbox", mod.WINE_PREFIX.startswith(tmp))
-        template = os.path.join(mod.PREFIX, "default-prefix")
-        _put(os.path.join(template, "system.reg"), "DEFAULT")
-        _put(os.path.join(template, "user.reg"), "DEFAULT")
-        _put(os.path.join(template, "drive_c", "windows", "system32", "d3d11.dll"), "wined3d")
-        _put(os.path.join(template, "drive_c", "ProgramData", "Derivative", "ins2.dat"), "BLANK")
-        _put(os.path.join(mod.DXVK_DIR, "x64", "d3d11.dll"), "DXVK")
-        _put(mod.WINEBOOT)
-        exe = _put(os.path.join(mod.TD_DIR, "bin", "TouchDesigner.exe"))
-
-        regs = []
-
-        def wine_run(args, timeout=120):
-            if args[1:2] == ["regedit"]:
-                regs.append(_cat(args[2][2:]))
-            return 0, b"", b""
-
-        def launch(*argv):
-            regs.clear()
-            with mock.patch.object(mod, "wine_run", wine_run), \
-                    mock.patch.object(mod, "_detect_logical_dpi", lambda: 144), \
-                    mock.patch.object(mod.os, "execve") as execve, \
-                    mock.patch.object(sys, "argv", ["touchdesigner", *argv]), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                mod.main()
-            return execve.call_args[0][1]
-
-        env = dict(os.environ)
-        env.pop("TD_DPI", None)
-        with mock.patch.dict(os.environ, env, clear=True):
-            cmd = launch()
-            check("first launch copies the packaged prefix",
-                  _cat(os.path.join(mod.WINE_PREFIX, "system.reg")) == "DEFAULT")
-            check("first launch applies the detected DPI",
-                  any('"LogPixels"=dword:00000090' in r for r in regs))
-            check("launches the packaged TouchDesigner", cmd == [mod.WINE, exe])
-            dll = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "d3d11.dll")
-            check("DXVK replaces Wine's d3d11.dll", _cat(dll) == "DXVK")
-            check("the DXVK override is registered",
-                  any('"d3d11"="native"' in r and "DllOverrides" in r for r in regs))
-
-            # The user activates a license, Wine writes its registry
-            lic = os.path.join(mod.LICENSE_DIR, "ins2.dat")
-            _put(lic, "ACTIVATED")
-            _put(os.path.join(mod.WINE_PREFIX, "system.reg"), "USER")
-            user_reg = os.path.join(mod.WINE_PREFIX, "user.reg")
-            reg = '[Software\\\\Wine\\\\DllOverrides] 123\n"d3d11"="builtin"\n'
-            _put(user_reg, reg)
-            launch()
-            check("second launch keeps system.reg",
-                  _cat(os.path.join(mod.WINE_PREFIX, "system.reg")) == "USER")
-            check("second launch keeps user.reg", _cat(user_reg) == reg)
-            check("second launch keeps the license", _cat(lic) == "ACTIVATED")
-            check("second launch leaves DPI and an existing DXVK override alone", regs == [])
-
-            # A package update refreshes C:\windows once, and nothing else
-            crt = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "msvcp140.dll")
-            _put(os.path.join(template, "drive_c", "windows", "system32", "msvcp140.dll"), "v1")
-            _put(os.path.join(mod.PREFIX, "VERSION"), "TouchDesigner 2")
-            fonts_key = "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1\n"
-            _put(os.path.join(template, "system.reg"), fonts_key
-                 + '"Verdana (TrueType)"="verdana.ttf"\n"Arial (TrueType)"="arial.ttf"\n'
-                 + '"Gone (TrueType)"="gone.ttf"\n')
-            for font in ("verdana.ttf", "arial.ttf"):
-                _put(os.path.join(template, "drive_c", "windows", "Fonts", font))
-            user_sys = fonts_key + '"Arial (TrueType)"="mine.ttf"\n'
-            _put(os.path.join(mod.WINE_PREFIX, "system.reg"), user_sys)
-            launch()
-            check("only the fonts the prefix lacks are registered",
-                  len(regs) == 1 and '"Verdana (TrueType)"="verdana.ttf"' in regs[0]
-                  and "Arial" not in regs[0] and "Gone" not in regs[0])
-            check("a package update brings its Windows files", _cat(crt) == "v1")
-            check("a package update keeps registry, license and DXVK",
-                  _cat(user_reg) == reg and _cat(lic) == "ACTIVATED" and _cat(dll) == "DXVK")
-            _put(crt, "user")
-            launch()
-            check("the Windows files are refreshed once per package", _cat(crt) == "user")
-
-            # An interrupted first run has no system.reg yet: it starts over,
-            # still without losing a license
-            os.remove(os.path.join(mod.WINE_PREFIX, "system.reg"))
-            launch()
-            check("an incomplete prefix is completed",
-                  os.path.isfile(os.path.join(mod.WINE_PREFIX, "system.reg")))
-            check("completing the prefix keeps the license", _cat(lic) == "ACTIVATED")
-
-            # ── command line ──
-            other = _put(os.path.join(tmp, "other", "TouchDesigner.exe"))
-            toe = _put(os.path.join(tmp, "a.toe"))
-            check("--exe <path> launches that executable",
-                  launch("--exe", other, toe) == [mod.WINE, other, "z:" + os.path.realpath(toe)])
-            check("--exe=<path> works too", launch(f"--exe={other}") == [mod.WINE, other])
-
-            def exit_code(*argv):
-                try:
-                    with contextlib.redirect_stderr(io.StringIO()):
-                        launch(*argv)
-                except SystemExit as e:
-                    return e.code
-                return None
-
-            check("--exe with a missing file is refused", exit_code("--exe", "/nope.exe") == 2)
-            check("--exe without a value is refused", exit_code("--exe") == 2)
-            check("an unknown option is refused", exit_code("--nope") == 2)
-
-            # ── commands ──
-            calls = []
-
-            def fake_execve(exe, argv, env):
-                calls.append((os.path.basename(exe), argv[1:], env))
-                raise SystemExit(0)
-
-            for word in ("doctor", "selftest", "dpi", "pip", "codemeter"):
-                with mock.patch.object(mod.os, "execve", fake_execve), \
-                        mock.patch.object(mod, "ORIG_ENV", {"PATH": "/usr/bin"}), \
-                        contextlib.suppress(SystemExit):
-                    mod.run_command([word, "a b"])
-            check("commands go to td-install",
-                  [c[:2] for c in calls] == [("td-install", [w, "a b"]) for w in ("doctor", "selftest", "dpi", "pip", "codemeter")])
-            check("td-install does not get the launcher's Wine settings",
-                  all(env == {"PATH": "/usr/bin", "TD_PROG": "touchdesigner",
-                              **({"TD_SELFTEST_LAUNCHER": "/usr/bin/touchdesigner"}
-                                 if args[0] == "selftest" else {})}
-                      for _, args, env in calls))
-            check("update and uninstall are left to pacman",
-                  (exit_code("update"), exit_code("uninstall"), exit_code("install")) == (1, 1, 0))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def test_aur_launcher_toe_patching():
-    print("\n── AUR launcher .toe patching (behavioral) ──")
-    import contextlib
-    import io
-    from unittest import mock
-
-    tmp = tempfile.mkdtemp(prefix="td_aur_toe_")
-    try:
-        mod = _load_aur_launcher(tmp, "aur_toe_test")
-        for tool in ("toeexpand.exe", "toecollapse.exe"):
-            _put(os.path.join(mod.TD_DIR, "bin", tool))
-        _put(mod.FIX_FILE, "fix")
-
-        def wine_run(args, timeout=120):
-            target = args[2][2:]
-            if args[1].endswith("toeexpand.exe"):
-                is_fix = target.endswith("fix.tox")
-                patched = is_fix or "PATCHED" in _cat(target)
-                _put(os.path.join(target + ".dir", "project1.n"))
-                if patched:
-                    _put(os.path.join(target + ".dir", "wine_ui_fixes", "a.text"), "v2")
-                _put(target + ".toc", "wine_ui_fixes.n\n" if is_fix else "project1.n\n")
-            else:
-                with open(target, "a") as f:
-                    f.write(" PATCHED")
-            return 0, b"", b""
-
-        a = _put(os.path.join(tmp, "a", "show.toe"), "A")
-        b = _put(os.path.join(tmp, "b", "show.toe"), "B")
-        with mock.patch.object(mod, "wine_run", wine_run), \
-                contextlib.redirect_stdout(io.StringIO()):
-            mod.patch_toe(a)
-            mod.patch_toe(b)
-            check("projects are patched", _cat(a) == "A PATCHED" and _cat(b) == "B PATCHED")
-            mod.patch_toe(a)
-            check("a patched project is not patched twice", _cat(a) == "A PATCHED")
-            check("nothing is left next to the project",
-                  os.listdir(os.path.dirname(a)) == ["show.toe"])
-            check("backups live in the user's data folder",
-                  mod.BACKUP_DIR == os.path.join(
-                      tmp, "home", ".local", "share", "touchdesigner-linux", "backups"))
-            baks = [os.path.join(mod.BACKUP_DIR, f) for f in os.listdir(mod.BACKUP_DIR)]
-            check("same-named projects keep separate backups",
-                  sorted(_cat(p) for p in baks) == ["A", "B"])
-
-            os.utime(baks[0], (0, 0))
-            mod.prune_backups()
-            check("only old backups are pruned",
-                  [os.path.join(mod.BACKUP_DIR, f) for f in os.listdir(mod.BACKUP_DIR)] == baks[1:])
-
-            c = _put(os.path.join(tmp, "c", "show.toe"), "C")
-            mod.BACKUP_DIR = _put(os.path.join(tmp, "not-a-dir"))
-            mod.patch_toe(c)
-            check("no backup, no patch", _cat(c) == "C")
-            check("a refused patch leaves nothing behind",
-                  os.listdir(os.path.dirname(c)) == ["show.toe"])
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def test_aur_pinned_sources():
-    print("\n── AUR pinned sources ──")
-    import re
-
-    from td_lib import wine
-
-    arch = os.path.join(os.path.dirname(__file__), "..", "dist", "arch")
-    out = subprocess.run(
-        ["bash", "-c", 'source "$1"; for i in "${!source[@]}"; do '
-         'echo "${source[$i]} ${sha256sums[$i]}"; done', "_", os.path.join(arch, "PKGBUILD")],
-        capture_output=True, text=True,
-    ).stdout
-    sums = dict(line.rsplit(" ", 1) for line in out.splitlines())
-
-    def entry(url):
-        return next((v for k, v in sums.items() if k.endswith("::" + url)), None)
-
-    check("AUR Soda matches td_lib/wine.py", entry(wine.SODA_URL) == wine.SODA_SHA256)
-    check("AUR DXVK matches td_lib/wine.py", entry(wine.DXVK_URL) == wine.DXVK_SHA256)
-    check("AUR winetricks matches td_lib/wine.py",
-          entry(wine.WINETRICKS_URL) == wine.WINETRICKS_SHA256)
-    srcinfo = _cat(os.path.join(arch, ".SRCINFO"))
-    check(".SRCINFO sources match the PKGBUILD",
-          re.findall(r"^\tsource = (.*)$", srcinfo, re.M) == list(sums))
-    check(".SRCINFO checksums match the PKGBUILD",
-          re.findall(r"^\tsha256sums = (.*)$", srcinfo, re.M) == list(sums.values()))
-    pkgbuild = _cat(os.path.join(arch, "PKGBUILD"))
-    # makepkg has no network in build(): every font must be a verified source
-    font_sums = [v for k, v in sums.items() if "/corefonts/" in k]
-    check("AUR core fonts are sources with a checksum",
-          len(font_sums) == 11 and all(re.fullmatch(r"[0-9a-f]{64}", v) for v in font_sums))
-    check("AUR does not call setup_dxvk.sh (gone from DXVK)", "setup_dxvk.sh" not in pkgbuild)
-    check("AUR ships no world-writable folder", "chmod 777" not in pkgbuild)
 
 
 def test_install_keeps_user_installer():
@@ -2870,13 +2455,8 @@ def test_ci_tests_the_proposed_code():
     wf = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
     tests = _cat(os.path.join(wf, "tests.yml"))
     check("CI checks out the triggering ref, not a clone of main",
-          "git clone" not in tests and tests.count("actions/checkout@") == 3)
-    bump = _cat(os.path.join(wf, "bump-td.yml"))
-    publish = bump[bump.index("\n  publish:"):]
-    check("a TouchDesigner bump is published only after a real AUR build",
-          "needs: [detect, build]" in publish
-          and "build_aur.sh" in bump[:bump.index("\n  publish:")]
-          and bump.count("aur_push.sh") == publish.count("aur_push.sh") == 1)
+          "git clone" not in tests and tests.count("actions/checkout@") == 4)
+    check("the AUR package is built in CI from the checkout", "build_aur.sh" in tests)
 
 
 def test_install_sh_sync():
@@ -3185,108 +2765,131 @@ def test_release_notes_script():
     )
 
 
-def test_aur_pkgbuild_installer_formats():
-    print("\n\u2500\u2500 AUR PKGBUILD installer formats (behavioral) \u2500\u2500")
+def test_umu_sandbox_profile():
+    print("\n── Ubuntu: AppArmor profile for umu ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import runner
+
+    tmp = tempfile.mkdtemp(prefix="td_apparmor_")
+    ran = []
+
+    def run(cmd, input=None, **kwargs):
+        ran.append(cmd[1])
+        if cmd[1] == "tee":
+            _put(cmd[2], input)
+        if cmd[1] == "rm":
+            os.remove(cmd[3])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    def called(function, *args):
+        ran.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            function(*args)
+        return list(ran)
+
+    try:
+        umu_dir = os.path.join(tmp, "my {td}", "umu")
+        umu = _put(os.path.join(umu_dir, "umu-run"))
+        sysctl = _put(os.path.join(tmp, "sysctl"), "0\n")
+        with mock.patch.object(runner, "UMU_DIR", umu_dir), \
+             mock.patch.object(runner, "USERNS_RESTRICTION", sysctl), \
+             mock.patch.object(runner, "APPARMOR_DIR", tmp), \
+             mock.patch.object(runner.subprocess, "run", run):
+            check("no profile when the system does not restrict", called(runner.allow_umu_sandbox, umu) == [])
+            _put(sysctl, "1\n")
+            check("no profile for the system's umu-run", called(runner.allow_umu_sandbox, "/usr/bin/umu-run") == [])
+            check("a restricted system gets one", called(runner.allow_umu_sandbox, umu) == ["tee", "apparmor_parser"])
+            profile = _cat(runner.apparmor_profile_path())
+            check("it is limited to our umu-run, path escaped",
+                  '/my \\{td\\}/umu/umu-run" flags=(unconfined)' in profile and profile.count("userns,") == 1)
+            check("it is written once", called(runner.allow_umu_sandbox, umu) == [])
+            check("a full uninstall removes it",
+                  called(runner.remove_umu_sandbox_profile) == ["apparmor_parser", "rm"]
+                  and not os.path.exists(runner.apparmor_profile_path()))
+            check("nothing to remove, no sudo", called(runner.remove_umu_sandbox_profile) == [])
+            stopped = False
+            with mock.patch.object(runner.subprocess, "run", side_effect=OSError), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    called(runner.allow_umu_sandbox, umu)
+                except SystemExit:
+                    stopped = True
+            check("the install stops when it cannot be added", stopped)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_aur_package():
+    print("\n── AUR package ──")
+    from unittest import mock
+
+    from td_lib import distro
+
     repo = os.path.join(os.path.dirname(__file__), "..")
-    pkgbuild = os.path.abspath(os.path.join(repo, "dist", "arch", "PKGBUILD"))
-    pkgbuild_text = open(pkgbuild).read()
-    # Wine's ntdll.so does not start without libunwind; the AUR package must
-    # pull in the 64-bit and 32-bit versions (found by a real build, #44).
-    check("AUR declares libunwind", "'libunwind'" in pkgbuild_text)
-    check("AUR declares lib32-libunwind", "'lib32-libunwind'" in pkgbuild_text)
+    arch = os.path.join(repo, "dist", "arch")
+    pkgbuild = _cat(os.path.join(arch, "PKGBUILD"))
+    check("AUR: every dependency of the install is a dependency of the package",
+          set(re.findall(r"'([^']+)'", re.search(r"^depends=\((.*?)^\)", pkgbuild, re.S | re.M).group(1)))
+          == {"python", "umu-launcher", *distro.PACMAN_PACKAGES})
+    check("AUR: TouchDesigner and Wine are not in the package",
+          not re.search(r"derivative\.ca|soda|/opt/", pkgbuild))
+    srcinfo = _cat(os.path.join(arch, ".SRCINFO"))
+    out = subprocess.run(
+        ["bash", "-c", 'source "$1"; printf "%s\\n" "${depends[@]}"; echo; printf "%s\\n" "${source[@]}"',
+         "_", os.path.join(arch, "PKGBUILD")], capture_output=True, text=True).stdout
+    depends, source = (part.split("\n") for part in out.strip().split("\n\n"))
+    check("AUR: .SRCINFO matches the PKGBUILD",
+          re.findall(r"^\tdepends = (.*)$", srcinfo, re.M) == depends
+          and re.findall(r"^\tsource = (.*)$", srcinfo, re.M) == source)
+    check("AUR: every local source is in dist/arch",
+          all(os.path.isfile(os.path.join(arch, s)) for s in source if "::" not in s))
 
-    tmp = tempfile.mkdtemp(prefix="td_aur_pkgbuild_")
-    fakebin = os.path.join(tmp, "bin")
-    os.makedirs(fakebin)
+    # With the package's dependencies there, no sudo prompt
+    for missing in (False, True):
+        ran = []
 
-    def fake(name, body):
-        path = os.path.join(fakebin, name)
-        with open(path, "w") as f:
-            f.write("#!/bin/bash\n" + body)
-        os.chmod(path, 0o755)
+        def run(cmd, **kwargs):
+            ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, int(missing and cmd[:2] == ["pacman", "-T"]))
 
-    # 7z: "new" (single-file Inno Setup 7) lists PE sections only; "old" is a
-    # 7z archive around setup.exe.
-    fake("7z", """echo "7z $*" >> "$CALL_LOG"
-out=""
-for a in "$@"; do case "$a" in -o*) out="${a#-o}";; esac; done
-exe=""
-for a in "$@"; do case "$a" in *.exe) exe="$a";; esac; done
-if [ "$1" = l ]; then
-  echo "Path = $exe"
-  case "$exe" in
-    */new/*) echo "Path = .text"; echo "Path = .rsrc/1033/ICON/1";;
-    *) echo "Path = [0]"; echo "Path = setup.exe";;
-  esac
-  exit 0
-fi
-mkdir -p "$out" && echo x > "$out/setup.exe"
-""")
-    fake("innoextract", """echo "innoextract $*" >> "$CALL_LOG"
-case "$*" in *"/bad/"*) exit 1;; esac
-d=""
-while [ $# -gt 0 ]; do [ "$1" = -d ] && d="$2"; shift; done
-mkdir -p "$d/\\$/app/bin" && echo td > "$d/\\$/app/bin/TouchDesigner.exe"
-""")
-    fake("wine64", """echo "wine64 $* OVERRIDES=$WINEDLLOVERRIDES" >> "$CALL_LOG"
-mkdir -p "$WINEPREFIX/drive_c/Program Files/TouchDesigner/bin"
-echo td > "$WINEPREFIX/drive_c/Program Files/TouchDesigner/bin/TouchDesigner.exe"
-""")
+        with mock.patch.object(distro.subprocess, "run", run), \
+             mock.patch.object(distro.shutil, "which", lambda name: None), \
+             mock.patch.object(distro, "_enable_pacman_multilib", lambda: False):
+            distro._install_pacman()
+        check(f"pacman: sudo {'only' if missing else 'not'} used when a package is missing",
+              any(cmd[0] == "sudo" for cmd in ran) == missing)
 
-    script = """set -e
-msg2() { :; }
-error() { echo "ERROR: $*" >&2; }
-source "$PKGBUILD"
-srcdir="$WORK"
-export WINEPREFIX="$PREFIX"
-cd "$WORK"
-_install_touchdesigner
-test -f td/bin/TouchDesigner.exe
-"""
+    # The packaged command, with the installer replaced by a stub
+    tmp = tempfile.mkdtemp(prefix="td_aur_command_")
+    try:
+        stub = _put(os.path.join(tmp, "td-install"), '#!/bin/bash\necho "installer $TD_PROG $*"\n')
+        command = _put(os.path.join(tmp, "touchdesigner"), _cat(os.path.join(arch, "touchdesigner.sh")).replace(
+            "/usr/share/touchdesigner-linux/td-install", stub))
+        os.chmod(stub, 0o755)
+        home = os.path.join(tmp, "home")
+        os.makedirs(home)
 
-    def run_case(kind):
-        work = os.path.join(tmp, kind)
-        prefix = os.path.join(tmp, kind + "-prefix")
-        os.makedirs(work)
-        os.makedirs(prefix)
-        # PKGBUILD pins _td_ver; name the fake installer accordingly.
-        open(os.path.join(work, "TouchDesigner.2025.33550.exe"), "w").close()
-        log = os.path.join(tmp, kind + ".log")
-        env = dict(os.environ, PKGBUILD=pkgbuild, WORK=work, PREFIX=prefix,
-                   CALL_LOG=log, PATH=fakebin + os.pathsep + os.environ["PATH"])
-        result = subprocess.run(
-            ["bash", "-c", script], env=env, capture_output=True, text=True
-        )
-        calls = open(log).read() if os.path.isfile(log) else ""
-        return result, calls, work, prefix
+        def touchdesigner(*args):
+            return subprocess.run(["bash", command, *args], env={**os.environ, "HOME": home},
+                                  capture_output=True, text=True)
 
-    result, calls, work, _ = run_case("old")
-    check("AUR: an older 7z-wrapped installer is unpacked", result.returncode == 0
-          and "innoextract" in calls and "wine64 " not in calls)
-    check("AUR: the old format is extracted with 7z first", "7z x" in calls)
-    check("AUR: the old format lands in td/bin", os.path.isfile(
-        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
-
-    result, calls, work, prefix = run_case("new")
-    check("AUR: a single-file Inno Setup 7 installer is run in Wine",
-          result.returncode == 0 and "wine64 " in calls and "innoextract" not in calls)
-    check("AUR: silent flags for the Inno Setup 7 installer",
-          "/VERYSILENT" in calls and "/SUPPRESSMSGBOXES" in calls)
-    check("AUR: no shortcuts in the real desktop menu",
-          "winemenubuilder.exe=d" in calls)
-    check("AUR: the single-file installer lands in td/bin", os.path.isfile(
-        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
-    check("AUR: no second TouchDesigner copy left in the prefix",
-          not os.path.exists(os.path.join(
-              prefix, "drive_c", "Program Files", "TouchDesigner")))
-
-    result, calls, work, _ = run_case("bad")
-    check("AUR: an innoextract failure falls back to the installer in Wine",
-          result.returncode == 0 and "innoextract" in calls and "wine64 " in calls)
-    check("AUR: the fallback still lands in td/bin", os.path.isfile(
-        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
-
-    shutil.rmtree(tmp, ignore_errors=True)
+        check("AUR command: install goes to the packaged installer",
+              touchdesigner("install", "-v", "2025.1").stdout == "installer touchdesigner install -v 2025.1\n")
+        r = touchdesigner("show.toe")
+        check("AUR command: says how to install TouchDesigner",
+              r.returncode == 1 and "touchdesigner install" in r.stderr and "license" not in r.stderr)
+        os.makedirs(os.path.join(home, ".local/share/touchdesigner-linux/prefix/drive_c"))
+        check("AUR command: an older package's prefix is kept, and it says so",
+              "license and settings are kept" in touchdesigner().stderr)
+        os.chmod(_put(os.path.join(home, ".local/bin/launch-touchdesigner.sh"),
+                      '#!/bin/bash\necho "launcher $*"\n'), 0o755)
+        check("AUR command: the rest goes to the launcher",
+              touchdesigner("a b.toe").stdout == "launcher a b.toe\n")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # =============================================================================
@@ -3432,13 +3035,8 @@ def test_dpi_module():
         dpi.DPI_PIN_PATH = old_pin
         safe_rm(tmp)
 
-    # Both launchers must honour the pin before auto-detecting.
+    # The launcher must honour the pin before auto-detecting.
     repo = os.path.join(os.path.dirname(__file__), "..")
-    aur = open(os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")).read()
-    check(
-        "AUR launcher reads the .td_dpi pin",
-        ".td_dpi" in aur and "touchdesigner dpi" in aur,
-    )
     shell = open(os.path.join(repo, "td_lib", "launcher.py")).read()
     check(
         "shell launcher reads the .td_dpi pin",
@@ -4051,11 +3649,6 @@ def main():
     test_pacman_multilib_config()
     test_version_picker_installed_marking()
     test_progress_bar_format()
-    test_aur_launcher_parity()
-    test_aur_launcher_license_preservation()
-    test_aur_launcher_keeps_user_prefix()
-    test_aur_launcher_toe_patching()
-    test_aur_pinned_sources()
     test_install_keeps_user_installer()
     test_uninstall_one_version()
     test_ci_tests_the_proposed_code()
@@ -4064,7 +3657,8 @@ def main():
     test_td_installer_formats()
     test_release_version_consistency()
     test_release_notes_script()
-    test_aur_pkgbuild_installer_formats()
+    test_aur_package()
+    test_umu_sandbox_profile()
     test_proton11_runner()
     test_windows_tool_paths()
     test_pip_picks_newest_td()

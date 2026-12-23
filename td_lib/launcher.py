@@ -9,8 +9,8 @@ from .utils import TD_BASE_DIR, ensure_dir, info, success, warning
 from .wine import RUNNER_DIR, WINE_PREFIX
 
 LAUNCHER_PATH = os.path.expanduser("~/.local/bin/launch-touchdesigner.sh")
-# Friendly terminal command, symlinked to the launcher (the AUR package
-# already ships /usr/bin/touchdesigner - parity for curl installs).
+# Friendly terminal command, symlinked to the launcher (the AUR package also
+# ships /usr/bin/touchdesigner, which runs the same launcher).
 TD_COMMAND = os.path.expanduser("~/.local/bin/touchdesigner")
 # Installer command. The docs tell users to run `td-install ...` after the
 # install, but a curl install leaves the script in the cached clone, so this
@@ -283,14 +283,10 @@ if [ "$RUNNER_KIND" = "proton11" ]; then
     fi
 fi
 
-# --- Find wine64 (support both Soda runner and AUR paths) ---
+# --- Find wine64 ---
 find_wine64() {{
     if [ -f "$RUNNER_DIR/bin/wine64" ]; then
         echo "$RUNNER_DIR/bin/wine64"
-        return 0
-    fi
-    if [ -f "/opt/touchdesigner/wine/bin/wine64" ]; then
-        echo "/opt/touchdesigner/wine/bin/wine64"
         return 0
     fi
     command -v wine64 2>/dev/null || echo ""
@@ -309,17 +305,7 @@ export KMP_AFFINITY="disabled"  # Fixes Intel OpenMP (torch) under Wine TkG
 export PYTHONPATH="${{PYTHONPATH:+${{PYTHONPATH}}:}}C:/users/steamuser/AppData/Roaming/Python/Python311/site-packages"
 
 find_touchdesigner_exe() {{
-    local exe
-    exe=$(find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V | tail -n 1)
-    if [ -n "$exe" ]; then
-        echo "$exe"
-        return 0
-    fi
-    if [ -f "/opt/touchdesigner/td/bin/TouchDesigner.exe" ]; then
-        echo "/opt/touchdesigner/td/bin/TouchDesigner.exe"
-        return 0
-    fi
-    find /opt/touchdesigner -type f -iname 'TouchDesigner.exe' 2>/dev/null | head -n 1
+    find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V | tail -n 1
 }}
 
 TOUCHDESIGNER_EXE_OVERRIDE_ARG=""
@@ -370,9 +356,7 @@ fi
 
 # --- Auto-patching .toe files with wine_ui_fixes.tox ---
 TOE_EXPAND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toeexpand.exe' 2>/dev/null | sort -V | tail -n1 || true)"
-[ -n "$TOE_EXPAND" ] || TOE_EXPAND="/opt/touchdesigner/td/bin/toeexpand.exe"
 TOE_COLLAPSE="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toecollapse.exe' 2>/dev/null | sort -V | tail -n1 || true)"
-[ -n "$TOE_COLLAPSE" ] || TOE_COLLAPSE="/opt/touchdesigner/td/bin/toecollapse.exe"
 # Run them by their Windows path: on the proton11 runner a Unix path goes through
 # Proton's umu.exe, which opens a console window for each call.
 to_win_path() {{
