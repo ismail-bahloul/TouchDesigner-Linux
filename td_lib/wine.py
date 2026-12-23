@@ -14,6 +14,7 @@ from .utils import (
     ensure_dir,
     error,
     info,
+    install_command,
     run,
     run_optional,
     safe_rm,
@@ -238,7 +239,7 @@ def _handle_wineboot_error(log: str) -> None:
     if "noexec" in log_lower or "failed to set 60000020 protection" in log_lower:
         warning("Wine prefix path is on a noexec filesystem")
         info(f"  Current path: {WINE_PREFIX}")
-        info("  Try: TD_BASE_DIR=/var/tmp/$USER/touchdesigner-linux td-install")
+        info("  Try: " + install_command(env="TD_BASE_DIR=/var/tmp/$USER/touchdesigner-linux"))
 
     if "libunwind" in log_lower or "could not load ntdll" in log_lower:
         warning("Wine runtime dependency issue detected (missing libunwind/ntdll)")

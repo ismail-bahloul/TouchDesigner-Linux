@@ -218,7 +218,7 @@ def ensure_runner_compatible(requested: str) -> None:
     error(f"This install already uses the '{existing}' runner, not '{requested}'.")
     info("Switching runner needs a fresh prefix. Either:")
     info("  - run 'touchdesigner uninstall' first (this also removes your TD license activation), or")
-    info(f"  - install into another directory to keep both: TD_BASE_DIR=~/td-{requested} td-install --runner {requested}")
+    info(f"  - install into another directory to keep both: TD_BASE_DIR=~/td-{requested} touchdesigner install --runner {requested}")
     raise SystemExit(1)
 
 
@@ -566,7 +566,7 @@ def install_proton_fonts() -> None:
     if result is None or result.returncode != 0:
         error("Font installation failed (text would not render)")
         _tail(result)
-        info("Re-run the same td-install command to retry.")
+        info("Run the same command again to retry.")
         raise SystemExit(1)
     success("Fonts installed")
 
@@ -840,7 +840,7 @@ def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
     if vfx is None:
         if not interactive:
             info("NVIDIA Background / Denoise / Upscaler TOPs need NVIDIA's Video Effects SDK (~770 MB).")
-            info("  Add it later with: td-install --runner proton11 --nvidia-vfx")
+            info("  Add it later with: touchdesigner install --runner proton11 --nvidia-vfx")
             return
         try:
             answer = input(

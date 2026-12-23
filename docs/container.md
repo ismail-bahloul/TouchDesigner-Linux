@@ -9,8 +9,8 @@ system-wide packages.
 ![Screenshot](../Screenshots/Script_Preview.png)
 
 ```
-td-install --container install
-    └─ distrobox enter touchdesigner-linux -- ~/.../td-install install
+touchdesigner install --container
+    └─ distrobox enter touchdesigner-linux -- <the installer>
          └─ normal install flow, but distro detection sees the container's
             OS and all packages are installed inside the container
 ```
@@ -26,8 +26,8 @@ td-install --container install
   `/etc`.
 - **No `sudo` on the host.** Only the user-level `distrobox` / `podman`
   (or `docker`) commands are used.
-- **Clean removal.** `td-install --container-remove` deletes the container;
-  the host is exactly as it was before.
+- **Clean removal.** `touchdesigner uninstall --container-remove` deletes the
+  container; the host is exactly as it was before.
 
 ## Requirements
 
@@ -37,29 +37,32 @@ td-install --container install
 
 ## Usage
 
+First install, which also creates the container:
+
 ```bash
-# Install (creates the container on first run)
-td-install --container install
-
-# Any other action works through the container too:
-td-install --container update
-td-install --container uninstall
-td-install --container --diagnose
-td-install --container --pip install numpy
-td-install --container --codemeter status
-
-# Recreate the container from scratch (e.g. new image)
-td-install --container-create install
-
-# Remove the container and the system packages inside it
-td-install --container-remove
+curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --container
 ```
 
-Once installed, `td-install` (the command in `~/.local/bin/`) re-enters the
-container by itself, so `--container` becomes optional: `td-install update`
-does the same as `td-install --container update`. The launcher behaves the
-same way. If the container was removed with `--container-remove`, the next
-`td-install install` recreates it.
+After that, the `touchdesigner` command enters the container by itself:
+
+```bash
+touchdesigner                    # start TouchDesigner
+touchdesigner update
+touchdesigner doctor
+touchdesigner pip install numpy
+touchdesigner codemeter status
+
+# Recreate the container from scratch (e.g. new image)
+touchdesigner install --container-create
+
+# Remove the container and the system packages inside it (TouchDesigner's files stay)
+touchdesigner uninstall --container-remove
+```
+
+After `--container-remove`, use `touchdesigner install --container` to get the container
+back. Without `--container`, the install would go on the host.
+
+With the AUR package, `touchdesigner install` is left to pacman: use the first command above.
 
 The container is named `touchdesigner-linux` and uses `ubuntu:24.04` by
 default. Both are overridable:
@@ -67,7 +70,7 @@ default. Both are overridable:
 ```bash
 export TD_CONTAINER_NAME=my-td
 export TD_CONTAINER_IMAGE=fedora:40
-td-install --container install
+curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --container
 ```
 
 > Note: only Debian/Ubuntu images are currently tested in container mode.
@@ -169,12 +172,12 @@ works as before.
     so the second `enter` is fast and completes.
     ```bash
     distrobox enter touchdesigner-linux -- true   # drains the init
-    td-install --container install                # resumes normally
+    curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --container
     ```
   - If you don't need GPU acceleration inside the container (or find the
     init too slow), skip the passthrough:
     ```bash
-    TD_CONTAINER_NO_NVIDIA=1 td-install --container install
+    curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | TD_CONTAINER_NO_NVIDIA=1 bash -s -- --container
     ```
 - **Audio:** distrobox forwards the PipeWire/PulseAudio sockets.
 - **USB (MIDI controllers, cameras...):** distrobox shares host devices, but
@@ -185,10 +188,10 @@ works as before.
 
 - **`noexec` on `$HOME`:** the one host problem container mode cannot paper
   over with the default layout - the home directory is bind-mounted into the
-  container, so a noexec mount stays noexec. If `td-install --container`
+  container, so a noexec mount stays noexec. If the installer
   warns about it, install with a different base directory:
   ```bash
-  TD_BASE_DIR=/var/tmp/touchdesigner-linux td-install --container install
+  curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | TD_BASE_DIR=/var/tmp/touchdesigner-linux bash -s -- --container
   ```
   (this keeps the heavy files inside the container's own filesystem; the
   launcher bakes the path in automatically).
@@ -199,7 +202,7 @@ works as before.
 - **Shared prefix with a native install:** if you already have a native
   install, its prefix/runner in the shared home are reused by the container.
   That usually works, but mixing a host-created prefix with container
-  libraries is the least tested path - `td-install --container-create` +
+  libraries is the least tested path - `touchdesigner install --container-create` +
   fresh install is the cleanest when switching.
 - **CodeMeter client** stays blocked under Wine regardless of container mode
   (see [codemeter.md](codemeter.md)). The `docker-codemeter` *server*

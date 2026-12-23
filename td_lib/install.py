@@ -5,7 +5,7 @@ import shutil
 import sys
 
 from . import __version__
-from .utils import error, info, print_banner, print_hr, success, warning
+from .utils import error, info, install_command, print_banner, print_hr, success, warning
 
 
 def run_install(args):
@@ -28,8 +28,7 @@ def run_install(args):
             )
             info("Reinstall with a different base directory, e.g.:")
             info(
-                "  TD_BASE_DIR=/var/tmp/touchdesigner-linux td-install"
-                + " --container install"
+                "  " + install_command("--container", env="TD_BASE_DIR=/var/tmp/touchdesigner-linux")
             )
         print()
 

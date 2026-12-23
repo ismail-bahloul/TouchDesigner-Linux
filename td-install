@@ -393,7 +393,7 @@ def _show_menu(args):
 
 def run_patch_toe(file_path: str) -> None:
     """Apply wine_ui_fixes.tox to a single .toe file (--patch-toe)."""
-    from td_lib.utils import TD_BASE_DIR, ensure_dir, error, info
+    from td_lib.utils import TD_BASE_DIR, ensure_dir, error, info, install_command
     from td_lib.wine import RUNNER_DIR, WINE_PREFIX
 
     file_path = os.path.expanduser(file_path)
@@ -403,7 +403,7 @@ def run_patch_toe(file_path: str) -> None:
 
     runner_bin = os.path.join(RUNNER_DIR, "bin")
     if not os.path.isdir(runner_bin):
-        error("TouchDesigner Wine environment not found. Run td-install first.")
+        error(f"TouchDesigner Wine environment not found. Install it first: {install_command()}")
         sys.exit(1)
 
     # Find toeexpand and toecollapse

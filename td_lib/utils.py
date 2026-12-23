@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+INSTALL_SH_URL = "https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh"
+
 # ── Terminal colors ──────────────────────────────────────────────────────────
 
 
@@ -346,6 +348,17 @@ def ensure_dir(path: str):
 
 
 _SAFE_RM_BLOCKLIST = frozenset({"/", "/home", "/etc", "/usr", "/opt", "/var", "/bin", "/sbin", "/lib", "/lib64", "/usr/local"})
+
+
+def install_command(args: str = "", env: str = "") -> str:
+    """The install command to show to the user, with ``args`` and ``env`` in the right place.
+
+    ``touchdesigner`` only exists once an install went through, so before that
+    (and on the AUR package, where pacman owns it) this is the one-liner.
+    """
+    if os.path.exists(os.path.expanduser("~/.local/bin/touchdesigner")):
+        return " ".join(filter(None, (env, "touchdesigner install", args)))
+    return " ".join(filter(None, (f"curl -sSL {INSTALL_SH_URL} |", env, "bash -s --", args)))
 
 
 def safe_rm(path: str):

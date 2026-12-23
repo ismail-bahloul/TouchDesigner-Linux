@@ -320,6 +320,68 @@ def test_uninstall_never_installs():
             check(f"uninstall, {label}, removed={removed}: no install", calls == ["uninstall"])
 
 
+def test_install_command():
+    from unittest import mock
+
+    print("\n\u2500\u2500 Install command shown in messages \u2500\u2500")
+    from td_lib.utils import install_command
+
+    home = tempfile.mkdtemp()
+    try:
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            shown = install_command("--container", env="TD_BASE_DIR=/x")
+            check("before the first install: the one-liner",
+                  shown.startswith("curl -sSL https://") and shown.endswith("install.sh | TD_BASE_DIR=/x bash -s -- --container"))
+            os.makedirs(os.path.join(home, ".local", "bin"))
+            open(os.path.join(home, ".local", "bin", "touchdesigner"), "w").close()
+            check("once installed: touchdesigner install",
+                  install_command("--container", env="TD_BASE_DIR=/x") == "TD_BASE_DIR=/x touchdesigner install --container"
+                  and install_command() == "touchdesigner install")
+    finally:
+        safe_rm(home)
+
+    # What the docs tell users to type
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    from td_lib import container
+    from td_lib.cli import parse_args
+
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    loader = SourceFileLoader("td_install_script_docs", os.path.join(repo, "td-install"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("td_install_script_docs", loader))
+    loader.exec_module(mod)
+    a = parse_args(mod.translate_action_arg(["install", "--runner", "proton11", "--nvidia-vfx"]))
+    check("touchdesigner install --runner proton11", (a.action, a.runner, a.nvidia_vfx) == ("install", "proton11", True))
+    a = parse_args(mod.translate_action_arg(["install", "--container-create"]))
+    check("touchdesigner install --container-create", a.action == "install" and a.container_create)
+    calls = []
+    with mock.patch.object(sys, "argv", ["td-install", "uninstall", "--container-remove"]), \
+         mock.patch.object(mod, "run_uninstall", lambda args: calls.append("uninstall")), \
+         mock.patch.object(container, "confirm_remove_container", lambda non_interactive=False: calls.append("container") or 0):
+        try:
+            mod.main()
+        except SystemExit:
+            pass
+    check("touchdesigner uninstall --container-remove only removes the container", calls == ["container"])
+    for argv in (["install", "--container"], ["update", "--container"]):
+        ran = []
+        with mock.patch.object(sys, "argv", ["td-install", *mod.translate_action_arg(argv)]), \
+             mock.patch.dict(os.environ), \
+             mock.patch.object(container, "find_distrobox", lambda: "distrobox"), \
+             mock.patch.object(container, "find_backend", lambda: "podman"), \
+             mock.patch.object(container, "container_exists", lambda name=None: True), \
+             mock.patch.object(container, "ensure_source_in_home", lambda: "/h/td-install"), \
+             mock.patch.object(container.subprocess, "call", lambda cmd, env=None: ran.append(cmd) or 0):
+            os.environ.pop("DISTROBOX_ENTER_PATH", None)
+            container.bootstrap_container()
+        check(f"touchdesigner {argv[0]} --container runs {argv[0]} inside",
+              ran == [["distrobox", "enter", container.CONTAINER_NAME, "--", "/h/td-install", f"--{argv[0]}"]])
+    for doc in ("container.md", "runners.md", "compatibility.md", "ai-agents.md"):
+        text = open(os.path.join(repo, "docs", doc)).read().replace("experimental-td-install---runner-proton11", "")
+        check(f"docs/{doc} uses the touchdesigner command", "td-install" not in text)
+
+
 def test_container_auto_bootstrap():
     print("\n\u2500\u2500 td-install auto container re-entry \u2500\u2500")
     import importlib.util
@@ -4042,6 +4104,7 @@ def main():
     test_container_cli_args()
     test_bare_action_translation()
     test_uninstall_never_installs()
+    test_install_command()
     test_container_auto_bootstrap()
     test_container_module()
     test_dry_run()
