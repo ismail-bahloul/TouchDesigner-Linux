@@ -193,7 +193,7 @@ Options:
   -h, --help        Show this help and exit
   -v, --version     Tool version + installed TouchDesigner versions
   --list            Tool version + versions with full paths
-  --no-patch        Skip the automatic .toe font-fix patching
+  --no-patch        Skip the font fix added to .toe files (Soda only)
   --verbose         Show Wine debug output (errors and warnings)
   --exe <path>      Launch a specific TouchDesigner.exe (or --exe=<path>)
   project.toe       Open a project file (file:// URLs work too)
@@ -205,6 +205,12 @@ HELP
         ;;
       -v|--version|--list)
         echo "TouchDesigner-Linux v{__version__}"
+        if [ "$RUNNER_KIND" = "proton11" ]; then
+            RUNNER_VERSION="$(cut -s -d' ' -f2 "$RUNNER_DIR/version" 2>/dev/null)"
+            echo "Runner: ${{RUNNER_VERSION:-Proton}}"
+        elif [ -d "$RUNNER_DIR" ]; then
+            echo "Runner: Soda"
+        fi
         FOUND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V)"
         if [ -z "$FOUND" ]; then
             echo "TouchDesigner: not installed in $WINE_PREFIX" >&2

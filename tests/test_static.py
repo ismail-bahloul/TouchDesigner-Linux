@@ -1404,6 +1404,22 @@ def test_launcher_script():
                 and f"TouchDesigner-Linux v{_ver}" in result.stdout
             )
             check("-v shows tool + installed versions", ok)
+
+            # The runner is in the output too: bug reports need it
+            with tempfile.TemporaryDirectory() as base:
+                os.makedirs(os.path.join(base, "runner"))
+                with open(os.path.join(base, "runner", "version"), "w") as f:
+                    f.write("1798101100 TD-Proton-test\n")
+                shown = []
+                for kind in ("proton11", "soda"):
+                    with open(os.path.join(base, ".runner"), "w") as f:
+                        f.write(kind + "\n")
+                    shown.append(subprocess.run(
+                        ["bash", path, "-v"], capture_output=True, text=True,
+                        timeout=10, env={**os.environ, "TD_BASE_DIR": base},
+                    ).stdout)
+            check("-v shows the Proton build", "Runner: TD-Proton-test\n" in shown[0])
+            check("-v shows Soda", "Runner: Soda\n" in shown[1])
         except (FileNotFoundError, subprocess.TimeoutExpired):
             skip("launcher -v check (bash not available)")
 
