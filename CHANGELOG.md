@@ -19,8 +19,8 @@ All notable changes to this project are documented here.
   `touchdesigner install` once: your license and settings are kept.
 - **Container mode installs Proton too.**
 - Existing Soda installs stay on Soda.
-- **The font step of the installer shows its progress.** Some download servers are very slow and it
-  looked frozen.
+- **Fonts install in 2-3 minutes on Proton.** The installer downloads about 70 MB instead of 600, and
+  text looks the same.
 - **`touchdesigner -v` also shows the runner**, useful in bug reports.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.
@@ -44,8 +44,7 @@ All notable changes to this project are documented here.
   container because its hostname is different.
 - **On Arch, the errors of pacman were hidden** when a package could not be installed.
 - **On Arch, no more sudo prompt** when the packages are already there.
-- **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
-  skipped, only the core fonts are required.
+- **One failed font download stopped a new Proton install.** Only the core fonts are required now.
 - **Docs: `touchdesigner install` does not recreate a container removed with
   `--container-remove`**, it installs on the host. Add `--container` to get the container back.
 

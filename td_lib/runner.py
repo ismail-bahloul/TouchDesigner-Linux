@@ -13,6 +13,7 @@ paths that forward to ``umu-run``. Nothing else has to know about Proton.
 """
 
 import hashlib
+import http.client
 import os
 import re
 import shutil
@@ -21,6 +22,8 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
+import urllib.request
 
 from .utils import (
     TD_BASE_DIR,
@@ -505,17 +508,89 @@ def setup_proton_prefix() -> None:
     success("Wine prefix initialized")
 
 
-def _winetricks_fonts() -> list[str]:
-    """The font verbs of the runner's winetricks, the ones its ``allfonts`` installs."""
+# With corefonts, the Windows fonts projects ask for by name. They all come from Microsoft's
+# PowerPoint Viewer. Proton ships the others (Tahoma, Chinese, Japanese, Korean...), and the
+# system's own fonts are visible too: the rest of winetricks' ``allfonts`` changes nothing in
+# TouchDesigner and is about 600 MB.
+OFFICE_FONTS = ["calibri", "cambria", "candara", "consolas", "constantia", "corbel", "meiryo"]
+
+
+def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
+    """Download ``url`` with several connections. archive.org limits the speed of each one."""
+
+    def get(first: int, last: int):
+        request = urllib.request.Request(url, headers={"Range": f"bytes={first}-{last}", "User-Agent": "curl/8"})
+        return urllib.request.urlopen(request, timeout=30)
+
+    done = [0] * parts
+    chunks: list[bytes] = [b""] * parts
+
+    def fetch(i: int, first: int, last: int) -> None:
+        data = bytearray()
+        for _ in range(4):  # a dropped connection goes on from where it stopped
+            try:
+                with get(first + len(data), last) as response:
+                    if response.status != 206:
+                        return
+                    while block := response.read(65536):
+                        data += block
+                        done[i] = len(data)
+            except (OSError, http.client.HTTPException):
+                continue
+            if len(data) >= last - first + 1:
+                break
+        chunks[i] = bytes(data)
+
+    try:
+        with get(0, 0) as response:
+            size = int(response.headers.get("Content-Range", "").rpartition("/")[2] or 0)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    if not size:
+        return False
+    step = -(-size // parts)
+    threads = [
+        threading.Thread(target=fetch, args=(i, i * step, min(size, (i + 1) * step) - 1), daemon=True)
+        for i in range(parts)
+    ]
+    for t in threads:
+        t.start()
+    while any(t.is_alive() for t in threads):
+        threads[0].join(0.5) if threads[0].is_alive() else time.sleep(0.5)
+        if sys.stdout.isatty():
+            print(f"\r\033[K  Fonts: {sum(done) * 100 // size}% of {size // 1000000} MB", end="", flush=True)
+    if sys.stdout.isatty():
+        print("\r\033[K", end="", flush=True)
+
+    data = b"".join(chunks)
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return False
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(f"{dest}.part", "wb") as f:
+        f.write(data)
+    os.replace(f"{dest}.part", dest)
+    return True
+
+
+def _cache_office_fonts() -> None:
+    """Put the PowerPoint Viewer in winetricks' cache. Winetricks downloads it itself if this fails."""
     from .wine import RUNNER_DIR
 
     try:
         with open(os.path.join(RUNNER_DIR, "protonfixes", "winetricks"), encoding="utf-8", errors="replace") as f:
-            verbs = re.findall(r"^w_metadata (\S+) fonts\b", f.read(), re.M)
+            found = re.search(r'w_download_to PowerPointViewer "([^"]+)" ([0-9a-f]{64})', f.read())
     except OSError:
-        return []
-    groups = ("allfonts", "cjkfonts", "corefonts", "pptfonts")  # corefonts is installed first
-    return sorted(v for v in set(verbs) if v not in groups and not v.startswith("fake"))
+        return
+    cache = os.environ.get("W_CACHE") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "winetricks"
+    )
+    dest = os.path.join(cache, "PowerPointViewer", "PowerPointViewer.exe")
+    if not found or os.path.exists(dest):
+        return
+    try:
+        _fetch_in_parts(found[1], dest, found[2])
+    except OSError:
+        pass
 
 
 def _installed_verbs() -> set[str]:
@@ -528,48 +603,13 @@ def _installed_verbs() -> set[str]:
         return set()
 
 
-def _font_status(verbs: list[str]) -> str:
-    """``12/39 (ppviewer)``: how many of ``verbs`` are installed, and the current one."""
-    done = _installed_verbs()
-    left = [v for v in verbs if v not in done]
-    return f"{len(verbs) - len(left)}/{len(verbs)}" + (f" ({left[0]})" if left else "")
-
-
-def _relay_fonts(verbs: list[str]):
-    """Install ``verbs`` and show which font is being downloaded: some servers are very slow."""
-    stop = threading.Event()
-
-    def show() -> None:
-        last = ""
-        while not stop.wait(1):
-            status = _font_status(verbs)
-            if status != last:
-                print(f"\r\033[K  Fonts: {status}", end="", flush=True)
-                last = status
-        if last:
-            print("\r\033[K", end="", flush=True)
-
-    ticker = threading.Thread(target=show, daemon=True) if sys.stdout.isatty() else None
-    if ticker:
-        ticker.start()
-    try:
-        return _relay(["winetricks", "-q", *verbs], timeout=3600)
-    finally:
-        stop.set()
-        if ticker:
-            ticker.join()
-
-
 def install_proton_fonts() -> None:
-    """Every winetricks font, except the ones that fail to download.
-
-    Only corefonts is required. ``allfonts`` stops at the first failed download, so
-    the fonts are given by name and a failing one is skipped.
+    """The fonts TouchDesigner and most projects use. Only corefonts is required.
 
     DXVK / vcrun are deliberately not installed: Proton manages its own DXVK and
     re-copies it on every launch, and TouchDesigner starts without vcrun here.
     """
-    info("Installing fonts (a few minutes, more when a download server is slow)...")
+    info("Installing fonts (2-3 minutes)...")
     if "corefonts" not in _installed_verbs():
         result = _relay(["winetricks", "-q", "corefonts"], timeout=1800)
         if result is None or result.returncode != 0:
@@ -578,18 +618,13 @@ def install_proton_fonts() -> None:
             info("Run the same command again to retry.")
             raise SystemExit(1)
 
-    skipped = []
-    todo = [v for v in _winetricks_fonts() if v not in _installed_verbs()]
-    while todo:
-        result = _relay_fonts(todo)
-        done = _installed_verbs()
-        todo = [v for v in todo if v not in done]
-        if result is not None and result.returncode == 0:
-            break
-        if todo:  # winetricks stops at the first one it cannot install
-            skipped.append(todo.pop(0))
-    if skipped:
-        warning(f"Fonts skipped, could not be downloaded: {', '.join(skipped)}")
+    todo = [v for v in OFFICE_FONTS if v not in _installed_verbs()]
+    if todo:
+        _cache_office_fonts()
+        _relay(["winetricks", "-q", *todo], timeout=1800)
+        missing = [v for v in todo if v not in _installed_verbs()]
+        if missing:
+            warning(f"Fonts skipped, could not be downloaded: {', '.join(missing)}")
     success("Fonts installed")
 
 

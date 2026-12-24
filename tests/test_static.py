@@ -8,6 +8,7 @@ Safe to run anywhere: no sudo, no Wine, no system modifications.
 
 import atexit
 import hashlib
+import http.server
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -3620,10 +3622,7 @@ def test_proton11_runner():
         # ── Fonts: a failed download must not stop the install ──
         os.makedirs(os.path.join(wine.RUNNER_DIR, "protonfixes"), exist_ok=True)
         with open(os.path.join(wine.RUNNER_DIR, "protonfixes", "winetricks"), "w") as f:
-            f.writelines(f"w_metadata {v} {k} \\\n" for v, k in (
-                ("allfonts", "fonts"), ("corefonts", "fonts"), ("fakechinese", "fonts"), ("calibri", "fonts"),
-                ("opensymbol", "fonts"), ("tahoma", "fonts"), ("d3dx9", "dlls")))
-        check("font list: real fonts only", runner._winetricks_fonts() == ["calibri", "opensymbol", "tahoma"])
+            f.write('w_download_to PowerPointViewer "http://x/PowerPointViewer.exe" ' + "0" * 64 + "\n")
         log = os.path.join(wine.WINE_PREFIX, "winetricks.log")
 
         def font_install(dead):
@@ -3640,22 +3639,57 @@ def test_proton11_runner():
                         f.write(v + "\n")
                 return subprocess.CompletedProcess(args, 0, "", "")
 
-            real, runner._relay = runner._relay, fake_relay
+            real = runner._relay, runner._fetch_in_parts
+            runner._relay, runner._fetch_in_parts = fake_relay, lambda *a, **k: False
             try:
                 return quiet(runner.install_proton_fonts), calls, runner._installed_verbs()
             finally:
-                runner._relay = real
+                runner._relay, runner._fetch_in_parts = real
 
+        office = set(runner.OFFICE_FONTS)
         r, calls, done = font_install(())
-        check("fonts: all of them in two calls", r is None and len(calls) == 2 and done == {"corefonts", "calibri", "opensymbol", "tahoma"})
-        r, calls, done = font_install(("opensymbol",))
-        check("fonts: a failed download is skipped, the next ones are installed", r is None and done == {"corefonts", "calibri", "tahoma"} and len(calls) == 3)
-        r, calls, done = font_install(("calibri", "opensymbol", "tahoma"))
-        check("fonts: only corefonts is required", r is None and done == {"corefonts"} and len(calls) == 4)
-        with open(log, "w") as f:
-            f.write("calibri\n")
-        check("fonts: the status names the one being installed", runner._font_status(["calibri", "opensymbol", "tahoma"]) == "1/3 (opensymbol)")
+        check("fonts: all of them in two calls", r is None and len(calls) == 2 and done == {"corefonts"} | office)
+        r, calls, done = font_install(("calibri",))
+        check("fonts: only corefonts is required", r is None and done == {"corefonts"} and len(calls) == 2)
         check("fonts: without corefonts the install stops", font_install(("corefonts",))[0] == "exit")
+
+        # The Office fonts are downloaded in parts, from a server that drops connections
+        payload = os.urandom(300_001)
+        digest = hashlib.sha256(payload).hexdigest()
+        dropped = set()
+
+        class Ranges(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/whole":
+                    self.send_response(200)
+                    self.end_headers()
+                    return
+                first, last = map(int, self.headers["Range"][6:].split("-"))
+                body = payload[first:last + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(payload)}")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if len(body) > 1 and last not in dropped:
+                    dropped.add(last)
+                    body = body[:1000]
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ranges)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url, dest = f"http://127.0.0.1:{server.server_port}/file", os.path.join(tmp, "parts", "f.exe")
+            check("fonts: a wrong checksum leaves no file", not runner._fetch_in_parts(url, dest, "0" * 64) and not os.path.exists(dest))
+            dropped.clear()
+            ok = runner._fetch_in_parts(url, dest, digest)
+            with open(dest, "rb") as f:
+                check("fonts: the parts are resumed and put together", ok and f.read() == payload and len(dropped) == 8)
+            check("fonts: a server without ranges is left to winetricks", not runner._fetch_in_parts(url[:-4] + "whole", dest + "2", digest))
+        finally:
+            server.shutdown()
 
         # A running TouchDesigner is recognised by its command line and prefix
         for prefix, expected in ((wine.WINE_PREFIX, True), (os.path.join(tmp, "other"), False)):
