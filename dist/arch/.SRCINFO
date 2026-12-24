@@ -12,6 +12,7 @@ pkgbase = touchdesigner-linux
 	depends = wget
 	depends = tar
 	depends = xz
+	depends = zstd
 	depends = file
 	depends = cabextract
 	depends = unzip

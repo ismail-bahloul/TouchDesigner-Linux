@@ -19,8 +19,11 @@ All notable changes to this project are documented here.
   `touchdesigner install` once: your license and settings are kept.
 - **Container mode installs Proton too.**
 - Existing Soda installs stay on Soda.
-- **Fonts install in 2-3 minutes on Proton.** The installer downloads about 70 MB instead of 600, and
-  text looks the same.
+- **Installing on Proton is faster.** 70 MB of fonts instead of 600, with the same text on screen. The
+  slowest ones download in the background.
+- **A download that drops goes on from where it stopped**, instead of starting the 3 GB again.
+- **The installer says how much of TouchDesigner is installed**, and warns before downloading when the
+  disk is too full.
 - **`touchdesigner -v` also shows the runner**, useful in bug reports.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.

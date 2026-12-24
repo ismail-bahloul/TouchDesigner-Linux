@@ -2392,6 +2392,26 @@ def _cat(path):
         return f.read()
 
 
+def test_disk_space_warning():
+    print("\n── Install: free disk space ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import install
+
+    def output(free, existing=False):
+        out = io.StringIO()
+        with mock.patch.object(install.shutil, "disk_usage", lambda p: mock.Mock(free=free)), \
+                mock.patch.object(install.os.path, "isdir", lambda p: existing), contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            install._warn_low_disk()
+        return out.getvalue()
+
+    check("a nearly full disk is announced before the downloads", "5 GB" in output(5e9))
+    check("enough space: no message", output(40e9) == "")
+    check("existing install: no message", output(5e9, existing=True) == "")
+
+
 def test_install_keeps_user_installer():
     print("\n── Install: whose installer is it ──")
     import contextlib
@@ -3008,10 +3028,6 @@ def test_pinned_checksums():
     dl_src = inspect.getsource(utils.download_file)
     check("download_file writes to a .part temp file", ".part" in dl_src)
     check("download_file renames atomically (os.replace)", "os.replace" in dl_src)
-    check(
-        "progress download detects truncation",
-        "downloaded >= total" in inspect.getsource(utils._download_with_progress),
-    )
 
 
 # =============================================================================
@@ -3023,10 +3039,12 @@ def test_download_integrity():
     print("\n\u2500\u2500 Download integrity \u2500\u2500")
     import http.server
     import threading
+    from unittest import mock
 
     from td_lib.utils import download_file
 
     payload = b"x" * 4096
+    long = os.urandom(5500)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
@@ -3047,6 +3065,12 @@ def test_download_integrity():
                 self.send_header("Content-Length", str(len(payload) * 4))
                 self.end_headers()
                 self.wfile.write(payload)
+            elif self.path == "/dropped":  # each connection dies after 1000 bytes
+                first = int(self.headers.get("Range", "bytes=0-")[6:-1])
+                self.send_response(206 if first else 200)
+                self.send_header("Content-Length", str(len(long) - first))
+                self.end_headers()
+                self.wfile.write(long[first:first + 1000])
             else:
                 self.send_error(404)
 
@@ -3064,6 +3088,12 @@ def test_download_integrity():
             os.path.isfile(good) and os.path.getsize(good) == len(payload),
         )
         check("no .part leftover after success", not os.path.exists(good + ".part"))
+
+        cut = os.path.join(tmp, "cut.bin")
+        with mock.patch("time.sleep"):
+            ok3 = download_file(f"{base}/dropped", cut, "cut", show_progress=True, timeout=10)
+        with open(cut, "rb") as f:
+            check("a dropped download goes on from where it stopped", ok3 is True and f.read() == long)
 
         trunc = os.path.join(tmp, "trunc.bin")
         ok2 = download_file(
@@ -3281,6 +3311,7 @@ def test_proton11_runner():
     import contextlib
     import io
     import re
+    from unittest import mock
 
     import td_lib.launcher as launcher
     import td_lib.runner as runner
@@ -3589,7 +3620,26 @@ def test_proton11_runner():
             with open(os.path.join(wine.RUNNER_DIR, "version"), "w") as f:
                 f.write(f"1 {runner.PROTON_NAME}\n")
             check("Proton install leaves nothing behind",
-                  not any(n.endswith((".new", ".old")) or n == "proton-runner.tar.gz" for n in os.listdir(tmp)))
+                  not any(n.endswith((".new", ".old")) or ".tar." in n and n.startswith("TD-") for n in os.listdir(tmp)))
+            saved_zst, zst = runner.PROTON_ZST_SHA256, os.path.join(tmp, "good.tar.zst")
+            try:
+                runner.PROTON_ZST_SHA256 = "0" * 64
+                with mock.patch.object(runner.shutil, "which", lambda name, **k: None):
+                    old_runner()
+                    downloads.clear()
+                    check("Proton without zstd: the .tar.gz is used",
+                          quiet(runner.install_proton_build) is True and downloads == [runner.PROTON_URL])
+                if shutil.which("zstd"):
+                    subprocess.run(["zstd", "-q", "-o", zst], stdin=subprocess.Popen(["zcat", good], stdout=subprocess.PIPE).stdout, check=True)
+                    runner.PROTON_ZST_SHA256 = sha(zst)
+                    served[runner.PROTON_URL[:-3] + ".zst"] = zst
+                    old_runner()
+                    downloads.clear()
+                    check("Proton with zstd: the smaller archive is used",
+                          quiet(runner.install_proton_build) is True and downloads == [runner.PROTON_URL[:-3] + ".zst"])
+            finally:
+                runner.PROTON_ZST_SHA256 = saved_zst
+                runner.write_relay_scripts()
             downloads.clear()
             check("Proton already installed: no download", quiet(runner.install_proton_build) is True and not downloads)
 
@@ -3642,11 +3692,14 @@ def test_proton11_runner():
             real = runner._relay, runner._fetch_in_parts
             runner._relay, runner._fetch_in_parts = fake_relay, lambda *a, **k: False
             try:
-                return quiet(runner.install_proton_fonts), calls, runner._installed_verbs()
+                r = quiet(runner.install_core_fonts)
+                if r != "exit":
+                    r = quiet(lambda: runner.install_office_fonts(runner.prefetch_office_fonts()))
+                return r, calls, runner._installed_verbs()
             finally:
                 runner._relay, runner._fetch_in_parts = real
 
-        rest = {v for group in runner.FONT_GROUPS for v in group}
+        rest = {"eufonts", *runner.OFFICE_FONTS}
         r, calls, done = font_install(())
         check("fonts: one call per source", r is None and len(calls) == 3 and done == {"corefonts"} | rest)
         r, calls, done = font_install(("eufonts",))
@@ -3814,6 +3867,7 @@ def main():
     test_pacman_multilib_config()
     test_version_picker_installed_marking()
     test_progress_bar_format()
+    test_disk_space_warning()
     test_install_keeps_user_installer()
     test_uninstall_one_version()
     test_uninstall_keeps_projects()

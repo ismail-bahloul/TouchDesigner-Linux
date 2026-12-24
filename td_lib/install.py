@@ -3,6 +3,7 @@
 import os
 import shutil
 import sys
+from pathlib import Path
 
 from . import __version__
 from .utils import error, info, install_command, print_banner, print_hr, success, warning
@@ -34,6 +35,7 @@ def run_install(args):
 
     # Check prerequisites
     _check_prerequisites()
+    _warn_low_disk()
 
     # A runner cannot be switched on an existing prefix; fail before downloading anything
     from .runner import (
@@ -74,9 +76,10 @@ def run_install(args):
     info("Step 2/6: Setting up compatibility runtime...")
     if not args.dry_run:
         if runner == RUNNER_PROTON11:
-            from .runner import download_proton_runner
+            from .runner import download_proton_runner, prefetch_office_fonts
 
             download_proton_runner()
+            office_fonts = prefetch_office_fonts()
         else:
             download_soda_runner()
     print()
@@ -107,9 +110,9 @@ def run_install(args):
     if not args.dry_run:
         info("Step 4/6: Installing compatibility libraries...")
         if runner == RUNNER_PROTON11:
-            from .runner import install_proton_fonts
+            from .runner import install_core_fonts
 
-            install_proton_fonts()
+            install_core_fonts()
             install_lucida_console()
         else:
             ensure_dir(WINETRICKS_TMP)
@@ -185,6 +188,13 @@ def run_install(args):
             raise SystemExit(1)
     print()
 
+    # The Office fonts come from a slow server: they were downloaded in the background
+    if runner == RUNNER_PROTON11 and not args.dry_run:
+        from .runner import install_office_fonts
+
+        install_office_fonts(office_fonts)
+        print()
+
     # Step 7: IDS DLL patch
     from .patcher import patch_ids_dlls
 
@@ -238,7 +248,7 @@ def run_install(args):
     if td_exe_path and not args.dry_run and os.path.isfile(td_exe_path):
         if downloaded:
             safe_rm(td_exe_path)
-            info("Downloaded installer removed (freed ~2 GB)")
+            info("Downloaded installer removed (freed ~3 GB)")
         else:
             info(f"Installer kept: {td_exe_path}")
 
@@ -323,6 +333,21 @@ def _pick_installer_file() -> str | None:
             pass
 
     return None
+
+
+def _warn_low_disk() -> None:
+    """A new install takes about 14 GB, plus 3 GB while TouchDesigner is being installed."""
+    from .utils import TD_BASE_DIR
+
+    if os.path.isdir(os.path.join(TD_BASE_DIR, "prefix")):
+        return
+    try:
+        free = shutil.disk_usage(Path(TD_BASE_DIR).parent).free
+    except OSError:
+        return
+    if free < 17e9:
+        warning(f"Only {free / 1e9:.0f} GB free on this disk, a full install needs about 17 GB")
+        print()
 
 
 def _check_prerequisites():

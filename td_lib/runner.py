@@ -22,7 +22,6 @@ import sys
 import tarfile
 import tempfile
 import threading
-import time
 import urllib.request
 
 from .utils import (
@@ -55,6 +54,8 @@ PROTON_URL = (
     "https://github.com/ismail-bahloul/touchdesigner-proton/releases/download/"
     f"{PROTON_NAME}/{PROTON_NAME}.tar.gz"
 )
+# Same files compressed with zstd, 40% smaller. Empty when the release has no such file.
+PROTON_ZST_SHA256 = ""
 PROTON_SHA256 = "ed0cf249cf95eca99fad97edc8583baedf7f4a6a9dd1bcea3fe6dca832e1196a"
 
 # umu-launcher's portable build (one Python file), used when the system has no umu-run
@@ -422,23 +423,25 @@ def install_proton_build() -> bool:
         success(f"{PROTON_NAME} already installed")
         return True
 
-    info(f"Downloading {PROTON_NAME} (~600 MB)...")
+    zst = bool(PROTON_ZST_SHA256 and shutil.which("zstd"))
+    url = PROTON_URL.removesuffix(".gz") + ".zst" if zst else PROTON_URL
+    info(f"Downloading {PROTON_NAME} (~{350 if zst else 600} MB)...")
     ensure_dir(TD_BASE_DIR)
-    tarball = os.path.join(TD_BASE_DIR, "proton-runner.tar.gz")
+    tarball = os.path.join(TD_BASE_DIR, os.path.basename(url))
     staging = RUNNER_DIR + ".new"
     previous = RUNNER_DIR + ".old"
     try:
-        if not download_file(PROTON_URL, tarball, PROTON_NAME):
+        if not download_file(url, tarball, PROTON_NAME):
             error("Failed to download the Proton runner")
             return False
-        if not verify_checksum(tarball, PROTON_SHA256):
+        if not verify_checksum(tarball, PROTON_ZST_SHA256 if zst else PROTON_SHA256):
             error("Proton runner checksum mismatch; refusing to use it")
             return False
         info("Extracting the Proton runner...")
         safe_rm(staging)
         ensure_dir(staging)
         subprocess.run(
-            ["tar", "-xzf", tarball, "-C", staging, "--strip-components=1"],
+            ["tar", "--zstd" if zst else "-z", "-xf", tarball, "-C", staging, "--strip-components=1"],
             check=True,
             capture_output=True,
             text=True,
@@ -508,13 +511,11 @@ def setup_proton_prefix() -> None:
     success("Wine prefix initialized")
 
 
-# After corefonts, one winetricks call each, so a dead server only costs its own fonts:
-# newer Arial, Times and Verdana, then the fonts of Microsoft's PowerPoint Viewer, which
-# projects made on Windows ask for by name. Proton ships the others
+# Besides corefonts: newer Arial, Times and Verdana (eufonts), and the fonts of Microsoft's
+# PowerPoint Viewer, which projects made on Windows ask for by name. Proton ships the others
 # (Tahoma, Chinese, Japanese, Korean...) and the system's own fonts are visible too: the rest of
 # winetricks' ``allfonts`` is about 500 MB and changes nothing useful in TouchDesigner.
 OFFICE_FONTS = ["calibri", "cambria", "candara", "consolas", "constantia", "corbel", "meiryo"]
-FONT_GROUPS = (["eufonts"], OFFICE_FONTS)
 
 
 def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
@@ -524,7 +525,6 @@ def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
         request = urllib.request.Request(url, headers={"Range": f"bytes={first}-{last}", "User-Agent": "curl/8"})
         return urllib.request.urlopen(request, timeout=30)
 
-    done = [0] * parts
     chunks: list[bytes] = [b""] * parts
 
     def fetch(i: int, first: int, last: int) -> None:
@@ -536,7 +536,6 @@ def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
                         return
                     while block := response.read(65536):
                         data += block
-                        done[i] = len(data)
             except (OSError, http.client.HTTPException):
                 continue
             if len(data) >= last - first + 1:
@@ -557,12 +556,8 @@ def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
     ]
     for t in threads:
         t.start()
-    while any(t.is_alive() for t in threads):
-        threads[0].join(0.5) if threads[0].is_alive() else time.sleep(0.5)
-        if sys.stdout.isatty():
-            print(f"\r\033[K  Fonts: {sum(done) * 100 // size}% of {size // 1000000} MB", end="", flush=True)
-    if sys.stdout.isatty():
-        print("\r\033[K", end="", flush=True)
+    for t in threads:
+        t.join()
 
     data = b"".join(chunks)
     if hashlib.sha256(data).hexdigest() != sha256:
@@ -572,6 +567,15 @@ def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
         f.write(data)
     os.replace(f"{dest}.part", dest)
     return True
+
+
+def prefetch_office_fonts() -> threading.Thread | None:
+    """Download the Office fonts while the rest is being installed: their server is very slow."""
+    if all(v in _installed_verbs() for v in OFFICE_FONTS):
+        return None
+    thread = threading.Thread(target=_cache_office_fonts, daemon=True)
+    thread.start()
+    return thread
 
 
 def _cache_office_fonts() -> None:
@@ -605,13 +609,13 @@ def _installed_verbs() -> set[str]:
         return set()
 
 
-def install_proton_fonts() -> None:
-    """The fonts TouchDesigner and most projects use. Only corefonts is required.
+def install_core_fonts() -> None:
+    """The fonts TouchDesigner itself uses. Only corefonts is required.
 
     DXVK / vcrun are deliberately not installed: Proton manages its own DXVK and
     re-copies it on every launch, and TouchDesigner starts without vcrun here.
     """
-    info("Installing fonts (2-3 minutes)...")
+    info("Installing fonts...")
     if "corefonts" not in _installed_verbs():
         result = _relay(["winetricks", "-q", "corefonts"], timeout=1800)
         if result is None or result.returncode != 0:
@@ -619,18 +623,28 @@ def install_proton_fonts() -> None:
             _tail(result)
             info("Run the same command again to retry.")
             raise SystemExit(1)
+    _install_fonts(["eufonts"])
+    success("Fonts installed")
 
-    for group in FONT_GROUPS:
-        todo = [v for v in group if v not in _installed_verbs()]
-        if todo:
-            if group is OFFICE_FONTS:
-                _cache_office_fonts()
-            _relay(["winetricks", "-q", *todo], timeout=1800)
-    done = _installed_verbs()
-    missing = [v for group in FONT_GROUPS for v in group if v not in done]
+
+def install_office_fonts(download: threading.Thread | None) -> None:
+    """Install what ``prefetch_office_fonts`` downloads."""
+    if download is None:
+        return
+    info("Installing Calibri, Consolas and the other Office fonts...")
+    download.join()
+    if _install_fonts(OFFICE_FONTS):
+        success("Office fonts installed")
+
+
+def _install_fonts(verbs: list[str]) -> bool:
+    todo = [v for v in verbs if v not in _installed_verbs()]
+    if todo:
+        _relay(["winetricks", "-q", *todo], timeout=1800)
+    missing = [v for v in todo if v not in _installed_verbs()]
     if missing:
         warning(f"Fonts skipped, could not be downloaded: {', '.join(missing)}")
-    success("Fonts installed")
+    return not missing
 
 
 # ── NVIDIA support ───────────────────────────────────────────────────────────
