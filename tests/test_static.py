@@ -2711,6 +2711,7 @@ mkdir -p "$out" && echo x > "$out/$(basename "$exe")"
 """)
     # innoextract: works, unless the installer is called "*badinno*"
     fake("innoextract", f"""echo "innoextract $*" >> {log}
+[ "$1" = --version ] && exit 0
 case "$*" in *badinno*) exit 1;; esac
 d=""; while [ $# -gt 0 ]; do [ "$1" = -d ] && d="$2"; shift; done
 mkdir -p "$d/\\$/app/bin" && echo td > "$d/\\$/app/bin/TouchDesigner.exe"
@@ -2750,6 +2751,14 @@ echo overwritten > "{prefix}/drive_c/ProgramData/Derivative/license.dat"
         check("installer: silent flags and versioned /DIR", "/VERYSILENT" in calls and "/DIR=C:\\Program Files\\TouchDesigner 2025.33500" in calls)
         check("installer: no shortcuts in the real desktop menu", "winemenubuilder.exe=d" in calls and "mscoree=" in calls)
         check("installer: the license survives the Windows installer", open(os.path.join(lic_dir, "license.dat")).read() == "my key")
+
+        check("innoextract that works: no error", td._innoextract_error() == "")
+        good = open(os.path.join(fakebin, "innoextract")).read()
+        fake("innoextract", 'echo "innoextract: error while loading shared libraries: libboost_x.so" >&2; exit 127\n')
+        check("innoextract that cannot start: the reason is shown", "libboost_x.so" in td._innoextract_error())
+        ok, calls = install("TouchDesigner.libs.exe", "2025.33231")
+        check("installer: a broken innoextract falls back to Wine", ok and "wine64 " in calls)
+        fake("innoextract", good.split("\n", 1)[1])
 
         ok, calls = install("TouchDesigner.old.exe", "2025.33230")
         check("installer: an older 7z-wrapped installer is still unpacked", ok and "innoextract" in calls and "wine64" not in calls)

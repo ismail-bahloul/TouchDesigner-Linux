@@ -389,13 +389,12 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
     env["WINEDLLOVERRIDES"] = ";".join(overrides + ["winemenubuilder.exe=d"])
 
     win_dir = "C:\\Program Files\\" + os.path.basename(install_dir)
-    info("This installer is too new for innoextract: running it silently in Wine instead")
-    info("This takes a few minutes, with no window")
+    info("Running TouchDesigner's own installer silently in Wine: a few minutes, with no window")
     with _keep_derivative_license():
         result = _run_with_progress(
             [wine["wine64"], setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
              "/SP-", f"/DIR={win_dir}"],
-            "Installing TouchDesigner...", env=env, timeout=3600, every=30,
+            "Installing TouchDesigner...", env=env, timeout=3 * 3600, every=30,
         )
     if not os.path.isfile(os.path.join(install_dir, "bin", "TouchDesigner.exe")):
         error(f"The TouchDesigner installer did not complete (exit code {result.returncode})")
@@ -404,6 +403,20 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
             info(f"  {line}")
         return False
     return True
+
+
+def _innoextract_error() -> str:
+    """Why innoextract cannot start (a missing library after a system update), or ""."""
+    try:
+        result = subprocess.run(
+            ["innoextract", "--version"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    if result.returncode == 0:
+        return ""
+    return (result.stderr.strip().splitlines() or [f"exit code {result.returncode}"])[0]
 
 
 def _extract_with_innoextract(exe_path: str, install_dir: str) -> bool | None:
@@ -461,7 +474,13 @@ def _extract_with_innoextract(exe_path: str, install_dir: str) -> bool | None:
             "Extracting TouchDesigner files...",
         )
         if result.returncode != 0:
-            # A setup format innoextract does not know yet
+            broken = _innoextract_error()
+            if broken:
+                warning(f"innoextract does not start: {broken}")
+                info("Your system's package is broken, often until your distro rebuilds it after an update.")
+                info("The install goes on without it, but it can take 40 minutes instead of 2.")
+                info("To go faster: Ctrl+C, update or reinstall innoextract, then run the same command again.")
+            # Otherwise a setup format innoextract does not know yet
             return None
 
         # Verify structure

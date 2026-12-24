@@ -1,5 +1,13 @@
 # Troubleshooting
 
+## The install takes 40 minutes or `innoextract does not start`
+
+A system update can break the `innoextract` package until your distro rebuilds it. The installer then uses TouchDesigner's own setup in Wine, which works but is much slower. Update your system, or on CachyOS take the Arch package:
+
+```bash
+sudo pacman -S extra/innoextract
+```
+
 ## Version list fetch fails
 
 Script falls back to a curated list automatically. No action needed.
