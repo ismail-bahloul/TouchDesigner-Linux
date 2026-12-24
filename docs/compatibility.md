@@ -3,7 +3,7 @@
 | Area | Status | Notes |
 | --- | --- | --- |
 | Launch and runtime | ✅ | App launches normally and runs reliably |
-| UI rendering | ✅ | Correct with `wine_ui_fixes.tox` (auto-patched on launch) |
+| UI rendering | ✅ | Correct on Proton. On Soda it needs `wine_ui_fixes.tox`, added to your project on launch |
 | Real-time visuals | ✅ | Live updates and interaction are smooth |
 | Inputs / outputs | ✅ | External outputs and inputs are functional in tested scenarios |
 | NDI | ✅ | Confirmed working |
@@ -17,12 +17,13 @@
 | Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on Proton (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
 | Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on Proton |
 | WebRender TOP | ⚠️ | ❌ on Soda: web pages do not render (no errors thrown). ✅ on Proton (pages, https, WebGL), with **Use Shared Texture** on or off |
+| Movie File Out TOP | ✅ | H.264, H.265 and AV1 need a paid license, with Non-Commercial the file stays empty. Not a Linux problem, use another codec |
 | AI agents (TDMCP) | ⚠️ | ✅ on Proton, not tested on Soda. Two settings to change, see [docs/ai-agents.md](ai-agents.md) |
 | External installs / integrations | ❓ | Third-party installs, Kinect, extra plugins, and advanced external production pipelines still need broader testing |
 | Python packages (pip) | ⚠️ | Works for pure-Python packages (numpy, opencv, requests). Native extensions (.pyd) may fail under Wine - see troubleshooting |
 | PyTorch (torch, CPU-only) | ⚠️ | Works with `KMP_AFFINITY=disabled` (auto-set in launcher). Tested 2.13.0+cpu on Wine TkG - see [issue #20](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/20) |
 | Syphon / Spout Out TOP | ⚠️ | Works with a real DXVK install (DXVK 2.7.1, default since 1.8). On wined3d the node errors "Unable to share DirectX Texture" - run `touchdesigner update` if you see that. DXVK 3.x crashes on this node under Wine 9.0 |
-| License dongles (CodeMeter) | ❌ | Client blocked: the CodeMeter service (`CodeMeter.exe`) won't start under Wine 9.0 (protected `cpsrt.dll` fails to load). Server side works (native Linux/Docker). Tooling in `--codemeter`; see [docs/codemeter.md](codemeter.md) |
+| License dongles (CodeMeter) | ⚠️ | ❌ on Soda: the CodeMeter service (`CodeMeter.exe`) won't start (protected `cpsrt.dll` fails to load). On Proton the service starts, but no real license was tried yet. Server side works (native Linux/Docker). Tooling in `--codemeter`; see [docs/codemeter.md](codemeter.md) |
 
 ## Notes
 

@@ -85,7 +85,7 @@ umu-run "$WINEPREFIX/pfx/drive_c/Program Files/Derivative/TouchDesigner/bin/Touc
   fixes it. Checked with before/after screenshots on TD 2025.33230 (2026-11).
 - NVIDIA TOPs: Background, Denoise, Upscaler, RTX Video and Video Stream In/Out work with a
   patched nvcuda and NVENC bridge and the NVIDIA Video Effects SDK runtime (see issue #31). Flow and Flex
-  need three more patches (DXVK, dxvk-nvapi, Wine), which `--runner proton11` installs. Web Render
+  need three more patches (DXVK, dxvk-nvapi, Wine), all in touchdesigner-proton. Web Render
   works there too, Use Shared Texture included.
 
 

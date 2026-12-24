@@ -204,8 +204,8 @@ works as before.
   That usually works, but mixing a host-created prefix with container
   libraries is the least tested path - `touchdesigner install --container-create` +
   fresh install is the cleanest when switching.
-- **CodeMeter client** stays blocked under Wine regardless of container mode
-  (see [codemeter.md](codemeter.md)). The `docker-codemeter` *server*
+- **CodeMeter client** is blocked on Soda and not tested with a real license on Proton,
+  in container mode or not (see [codemeter.md](codemeter.md)). The `docker-codemeter` *server*
   remains a good companion.
 
 ## Troubleshooting
