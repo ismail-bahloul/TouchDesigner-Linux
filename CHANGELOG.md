@@ -21,6 +21,10 @@ All notable changes to this project are documented here.
 - Existing Soda installs stay on Soda.
 - **Installing on Proton is faster.** 70 MB of fonts instead of 600, with the same text on screen. The
   slowest ones download in the background.
+- **The first start is faster** on systems that have the Noto Sans CJK fonts: about 40 seconds instead
+  of almost two minutes of black screen.
+- **The Proton build is lighter.** 230 MB to download, 1.1 GB on disk. Wine Mono and Gecko are left out:
+  if a plugin needs .NET or HTML, Wine offers to download them.
 - **A download that drops goes on from where it stopped**, instead of starting the 3 GB again.
 - **The installer says how much of TouchDesigner is installed**, and warns before downloading when the
   disk is too full.

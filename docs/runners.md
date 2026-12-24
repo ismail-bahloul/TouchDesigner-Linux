@@ -110,6 +110,8 @@ Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the 
 ### What it sets up
 
 - touchdesigner-proton, checksum pinned, in `runner/`.
+  Wine Mono and Gecko are not in it, TouchDesigner doesn't use them. If a plugin needs .NET or HTML, Wine
+  shows a window to download them: click Install.
 - [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), which runs Proton in
   Valve's container. Your system's `umu-run` is used if there is one, otherwise the portable build
   goes in `umu/`.
