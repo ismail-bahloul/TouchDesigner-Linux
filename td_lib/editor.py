@@ -255,26 +255,8 @@ def setup_native_editor() -> bool:
 
 def _show_editor_info() -> None:
     """Print configuration hints for the user."""
-    info("")
-    info("Native external editor support is configured!")
-    info("")
-    info("  TouchDesigner will now open Text DATs in your Linux editor")
-    info("  when you press Ctrl+E.")
-    info("")
-    info("  Your default text editor is determined by xdg-mime.")
-    info("  To use a specific editor, run in a terminal:")
-    info("    VSCode:       xdg-mime default code.desktop text/plain")
-    info("    Codium:       xdg-mime default codium.desktop text/plain")
-    info("    Sublime Text: xdg-mime default sublime-text.desktop text/plain")
-    info("    Kate:         xdg-mime default kate.desktop text/plain")
-    info("    Gedit:        xdg-mime default org.gnome.gedit.desktop text/plain")
-    info("    VSCodium:     xdg-mime default vscodium.desktop text/plain")
-    info("")
-    info("  Or set TD_EDITOR in ~/.bashrc:")
-    info('    export TD_EDITOR="code"')
-    info("")
-    info("  The editor preference is stored in TD's pref.txt.")
-    info("  You can also change it manually in TD: Edit > Preferences > DATs")
+    info("Ctrl+E on a Text DAT opens your default Linux text editor.")
+    info('To use another one, add this to ~/.bashrc: export TD_EDITOR="code"')
 
 
 def remove_editor_config() -> None:
