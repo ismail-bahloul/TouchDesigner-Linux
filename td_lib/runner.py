@@ -508,11 +508,13 @@ def setup_proton_prefix() -> None:
     success("Wine prefix initialized")
 
 
-# With corefonts, the Windows fonts projects ask for by name. They all come from Microsoft's
-# PowerPoint Viewer. Proton ships the others (Tahoma, Chinese, Japanese, Korean...), and the
-# system's own fonts are visible too: the rest of winetricks' ``allfonts`` changes nothing in
-# TouchDesigner and is about 600 MB.
+# After corefonts, one winetricks call each, so a dead server only costs its own fonts:
+# newer Arial, Times and Verdana, then the fonts of Microsoft's PowerPoint Viewer, which
+# projects made on Windows ask for by name. Proton ships the others
+# (Tahoma, Chinese, Japanese, Korean...) and the system's own fonts are visible too: the rest of
+# winetricks' ``allfonts`` is about 500 MB and changes nothing useful in TouchDesigner.
 OFFICE_FONTS = ["calibri", "cambria", "candara", "consolas", "constantia", "corbel", "meiryo"]
+FONT_GROUPS = (["eufonts"], OFFICE_FONTS)
 
 
 def _fetch_in_parts(url: str, dest: str, sha256: str, parts: int = 8) -> bool:
@@ -618,13 +620,16 @@ def install_proton_fonts() -> None:
             info("Run the same command again to retry.")
             raise SystemExit(1)
 
-    todo = [v for v in OFFICE_FONTS if v not in _installed_verbs()]
-    if todo:
-        _cache_office_fonts()
-        _relay(["winetricks", "-q", *todo], timeout=1800)
-        missing = [v for v in todo if v not in _installed_verbs()]
-        if missing:
-            warning(f"Fonts skipped, could not be downloaded: {', '.join(missing)}")
+    for group in FONT_GROUPS:
+        todo = [v for v in group if v not in _installed_verbs()]
+        if todo:
+            if group is OFFICE_FONTS:
+                _cache_office_fonts()
+            _relay(["winetricks", "-q", *todo], timeout=1800)
+    done = _installed_verbs()
+    missing = [v for group in FONT_GROUPS for v in group if v not in done]
+    if missing:
+        warning(f"Fonts skipped, could not be downloaded: {', '.join(missing)}")
     success("Fonts installed")
 
 

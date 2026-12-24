@@ -3646,11 +3646,13 @@ def test_proton11_runner():
             finally:
                 runner._relay, runner._fetch_in_parts = real
 
-        office = set(runner.OFFICE_FONTS)
+        rest = {v for group in runner.FONT_GROUPS for v in group}
         r, calls, done = font_install(())
-        check("fonts: all of them in two calls", r is None and len(calls) == 2 and done == {"corefonts"} | office)
-        r, calls, done = font_install(("calibri",))
-        check("fonts: only corefonts is required", r is None and done == {"corefonts"} and len(calls) == 2)
+        check("fonts: one call per source", r is None and len(calls) == 3 and done == {"corefonts"} | rest)
+        r, calls, done = font_install(("eufonts",))
+        check("fonts: a dead server only costs its own fonts", r is None and done == {"corefonts"} | rest - {"eufonts"})
+        r, calls, done = font_install(rest)
+        check("fonts: only corefonts is required", r is None and done == {"corefonts"})
         check("fonts: without corefonts the install stops", font_install(("corefonts",))[0] == "exit")
 
         # The Office fonts are downloaded in parts, from a server that drops connections

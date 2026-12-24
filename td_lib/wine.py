@@ -493,7 +493,10 @@ def install_lucida_console() -> bool:
     # Kill a running wineserver so it can't flush stale state over our reg add.
     _kill_wineserver()
     try:
-        shutil.copy2(src, os.path.join(fonts_dir, "lucon.ttf"))
+        dest = os.path.join(fonts_dir, "lucon.ttf")
+        if os.path.islink(dest):  # Proton links to its own files: copying would write there
+            os.unlink(dest)
+        shutil.copy2(src, dest)
     except OSError as e:
         warning(f"Failed to copy lucon.ttf into the prefix: {e}")
         return False
