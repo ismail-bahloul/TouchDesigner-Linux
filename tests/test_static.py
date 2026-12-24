@@ -235,6 +235,23 @@ def test_cli_args():
 # =============================================================================
 
 
+def test_container_x11_cookies():
+    import struct
+
+    from td_lib.container import _wildcard_xauth
+
+    def entry(family, *fields):
+        return struct.pack(">H", family) + b"".join(struct.pack(">H", len(f)) + f for f in fields)
+
+    rest = (b"0", b"MIT-MAGIC-COOKIE-1", b"0123456789abcdef")
+    local, wild = entry(256, b"pc", *rest), entry(65535, b"", *rest)
+    check("X11 cookie of this machine works under any hostname",
+          _wildcard_xauth(local, "pc") == entry(65535, b"pc", *rest))
+    check("X11 wildcard cookie is kept", _wildcard_xauth(wild, "pc") == wild)
+    check("X11 cookies of other machines are dropped", _wildcard_xauth(local, "other") == b"")
+    check("truncated X11 cookie file is ignored", _wildcard_xauth(local[:-3], "pc") == b"")
+
+
 def test_container_cli_args():
     print("\n\u2500\u2500 Container CLI args \u2500\u2500")
     from td_lib.cli import parse_args
@@ -3633,6 +3650,7 @@ def main():
 
     test_imports()
     test_cli_args()
+    test_container_x11_cookies()
     test_container_cli_args()
     test_bare_action_translation()
     test_uninstall_never_installs()

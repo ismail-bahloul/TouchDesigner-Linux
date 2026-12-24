@@ -32,6 +32,8 @@ All notable changes to this project are documented here.
   asks for the command itself instead of the `p7zip` package.
 - **On a Fedora that isn't fully up to date, no package was installed**: the 32-bit ones conflicted with
   the older 64-bit ones. Those are now updated first.
+- **Container mode hung or failed on X11 sessions** (`Authorization required`): the display refused the
+  container because its hostname is different.
 - **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.

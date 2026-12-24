@@ -24,10 +24,12 @@ Flow::
 
 import os
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 
-from .utils import ensure_dir, error, info, success, warning
+from .utils import TD_BASE_DIR, ensure_dir, error, info, success, warning
 
 REPO_URL = "https://github.com/ismail-bahloul/TouchDesigner-Linux.git"
 
@@ -50,6 +52,50 @@ _INSIDE_VAR = "DISTROBOX_ENTER_PATH"
 # re-enters the container by itself (no --container to remember) and can
 # recreate it if it was removed.
 _MARKER_NAME = ".container-mode"
+
+
+def _wildcard_xauth(data: bytes, hostname: str) -> bytes:
+    """Return the X11 cookies of this machine, valid under any hostname.
+
+    An entry is a 2-byte family, then the address, display number, protocol and
+    cookie, each with a 2-byte length. Family 256 is a local display, 65535 any host.
+    """
+    out, pos = b"", 0
+    while pos + 2 <= len(data):
+        family, start = struct.unpack_from(">H", data, pos)[0], pos + 2
+        fields, pos = [], start
+        for _ in range(4):
+            size = struct.unpack_from(">H", data, pos)[0]
+            fields.append(data[pos + 2:pos + 2 + size])
+            pos += 2 + size
+        if pos > len(data):
+            break
+        if family == 65535 or (family == 256 and fields[0] == hostname.encode()):
+            out += struct.pack(">H", 65535) + data[start:pos]
+    return out
+
+
+def container_xauthority() -> str | None:
+    """Write X11 cookies that also work in the container, return the file.
+
+    Cookies are tied to the hostname and the container has its own, so the X server
+    refused it ("Authorization required") on X11 sessions. None when there is nothing
+    to convert: the session then does not use them.
+    """
+    source = os.environ.get("XAUTHORITY") or os.path.expanduser("~/.Xauthority")
+    try:
+        with open(source, "rb") as f:
+            cookies = _wildcard_xauth(f.read(), socket.gethostname())
+        if not cookies:
+            return None
+        ensure_dir(TD_BASE_DIR)
+        target = os.path.join(TD_BASE_DIR, ".Xauthority")
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(cookies)
+        return target
+    except (OSError, struct.error):
+        return None
 
 
 def is_inside_distrobox() -> bool:
@@ -365,6 +411,9 @@ def bootstrap_container(recreate: bool = False) -> int:
     ]
     env = os.environ.copy()
     env["TD_CONTAINER_NAME"] = name
+    xauthority = container_xauthority()
+    if xauthority:
+        env["XAUTHORITY"] = xauthority
 
     info(f"Entering container {name}...")
     cmd = [distrobox, "enter", name, "--", script] + inner_args
