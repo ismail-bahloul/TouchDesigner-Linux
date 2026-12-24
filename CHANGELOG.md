@@ -19,6 +19,8 @@ All notable changes to this project are documented here.
   `touchdesigner install` once: your license and settings are kept.
 - **Container mode installs Proton too.**
 - Existing Soda installs stay on Soda.
+- **The font step of the installer shows its progress.** Some download servers are very slow and it
+  looked frozen.
 - **`touchdesigner -v` also shows the runner**, useful in bug reports.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.

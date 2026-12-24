@@ -17,8 +17,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import threading
 
 from .utils import (
     TD_BASE_DIR,
@@ -526,6 +528,38 @@ def _installed_verbs() -> set[str]:
         return set()
 
 
+def _font_status(verbs: list[str]) -> str:
+    """``12/39 (ppviewer)``: how many of ``verbs`` are installed, and the current one."""
+    done = _installed_verbs()
+    left = [v for v in verbs if v not in done]
+    return f"{len(verbs) - len(left)}/{len(verbs)}" + (f" ({left[0]})" if left else "")
+
+
+def _relay_fonts(verbs: list[str]):
+    """Install ``verbs`` and show which font is being downloaded: some servers are very slow."""
+    stop = threading.Event()
+
+    def show() -> None:
+        last = ""
+        while not stop.wait(1):
+            status = _font_status(verbs)
+            if status != last:
+                print(f"\r\033[K  Fonts: {status}", end="", flush=True)
+                last = status
+        if last:
+            print("\r\033[K", end="", flush=True)
+
+    ticker = threading.Thread(target=show, daemon=True) if sys.stdout.isatty() else None
+    if ticker:
+        ticker.start()
+    try:
+        return _relay(["winetricks", "-q", *verbs], timeout=3600)
+    finally:
+        stop.set()
+        if ticker:
+            ticker.join()
+
+
 def install_proton_fonts() -> None:
     """Every winetricks font, except the ones that fail to download.
 
@@ -535,7 +569,7 @@ def install_proton_fonts() -> None:
     DXVK / vcrun are deliberately not installed: Proton manages its own DXVK and
     re-copies it on every launch, and TouchDesigner starts without vcrun here.
     """
-    info("Installing fonts (this can take a few minutes)...")
+    info("Installing fonts (a few minutes, more when a download server is slow)...")
     if "corefonts" not in _installed_verbs():
         result = _relay(["winetricks", "-q", "corefonts"], timeout=1800)
         if result is None or result.returncode != 0:
@@ -547,7 +581,7 @@ def install_proton_fonts() -> None:
     skipped = []
     todo = [v for v in _winetricks_fonts() if v not in _installed_verbs()]
     while todo:
-        result = _relay(["winetricks", "-q", *todo], timeout=3600)
+        result = _relay_fonts(todo)
         done = _installed_verbs()
         todo = [v for v in todo if v not in done]
         if result is not None and result.returncode == 0:

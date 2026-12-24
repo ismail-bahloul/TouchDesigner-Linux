@@ -3593,6 +3593,9 @@ def test_proton11_runner():
         check("fonts: a failed download is skipped, the next ones are installed", r is None and done == {"corefonts", "calibri", "tahoma"} and len(calls) == 3)
         r, calls, done = font_install(("calibri", "opensymbol", "tahoma"))
         check("fonts: only corefonts is required", r is None and done == {"corefonts"} and len(calls) == 4)
+        with open(log, "w") as f:
+            f.write("calibri\n")
+        check("fonts: the status names the one being installed", runner._font_status(["calibri", "opensymbol", "tahoma"]) == "1/3 (opensymbol)")
         check("fonts: without corefonts the install stops", font_install(("corefonts",))[0] == "exit")
 
         # A running TouchDesigner is recognised by its command line and prefix
