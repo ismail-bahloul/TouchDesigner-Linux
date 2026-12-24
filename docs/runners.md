@@ -113,7 +113,7 @@ Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the 
 - [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), which runs Proton in
   Valve's container. Your system's `umu-run` is used if there is one, otherwise the portable build
   goes in `umu/`.
-- A fresh prefix, fonts (`winetricks allfonts`) and the Lucida Console mono font. No DXVK or
+- A fresh prefix, fonts (corefonts and the Office ones, about 70 MB) and the Lucida Console mono font. No DXVK or
   vcrun: Proton manages its own DXVK and re-copies it on every launch.
 - For a hybrid laptop, DXVK and vkd3d are limited to the NVIDIA GPU, otherwise Direct3D 12 code
   can land on the iGPU.
