@@ -3589,6 +3589,7 @@ def test_proton11_runner():
         saved_dl = (runner.download_file, runner.PROTON_SHA256, runner.UMU_SHA256, runner.prefix_in_use, runner.find_umu)
         try:
             runner.download_file = serve
+            pinned_zst, runner.PROTON_ZST_SHA256 = runner.PROTON_ZST_SHA256, ""
             old_runner()
             check("font fix still needed with the old Proton build", runner.needs_font_fix())
             check("Proton upgrade: failed download keeps the old build",
@@ -3621,7 +3622,7 @@ def test_proton11_runner():
                 f.write(f"1 {runner.PROTON_NAME}\n")
             check("Proton install leaves nothing behind",
                   not any(n.endswith((".new", ".old")) or ".tar." in n and n.startswith("TD-") for n in os.listdir(tmp)))
-            saved_zst, zst = runner.PROTON_ZST_SHA256, os.path.join(tmp, "good.tar.zst")
+            zst = os.path.join(tmp, "good.tar.zst")
             try:
                 runner.PROTON_ZST_SHA256 = "0" * 64
                 with mock.patch.object(runner.shutil, "which", lambda name, **k: None):
@@ -3638,7 +3639,7 @@ def test_proton11_runner():
                     check("Proton with zstd: the smaller archive is used",
                           quiet(runner.install_proton_build) is True and downloads == [runner.PROTON_URL[:-3] + ".zst"])
             finally:
-                runner.PROTON_ZST_SHA256 = saved_zst
+                runner.PROTON_ZST_SHA256 = pinned_zst
                 runner.write_relay_scripts()
             downloads.clear()
             check("Proton already installed: no download", quiet(runner.install_proton_build) is True and not downloads)
