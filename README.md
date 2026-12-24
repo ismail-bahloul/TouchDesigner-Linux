@@ -93,7 +93,7 @@ files) and UI fixes. No need to reinstall TD or recreate the Wine prefix. Offlin
 with the version you have; `--no-self-update` keeps the current one on purpose. With the AUR
 package, pacman updates the installer.
 
-**Note:** a full uninstall removes everything, including your TouchDesigner license activation (`ins*.dat`) - you will need to re-enter your license key after reinstalling. The uninstaller warns you before deleting it.
+**Note:** a full uninstall removes everything, including your TouchDesigner license activation (`ins*.dat`) - you will need to re-enter your license key after reinstalling. The uninstaller warns you before deleting it. Projects saved inside the install (TouchDesigner's default folder) are moved to `~/TouchDesigner-projects` first.
 
 ### Arch Linux (AUR)
 

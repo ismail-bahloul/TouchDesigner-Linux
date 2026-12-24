@@ -3148,6 +3148,56 @@ def test_subprocess_lenient_decode():
 # =============================================================================
 
 
+def test_uninstall_keeps_projects():
+    """A full uninstall moves the projects saved inside the prefix to the home"""
+    print("\n── Uninstall keeps the projects ──")
+    import contextlib
+    import io
+
+    from td_lib import cleanup
+
+    saved, home = cleanup.WINE_PREFIX, os.environ.get("HOME")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.environ["HOME"] = tmp
+            cleanup.WINE_PREFIX = os.path.join(tmp, "prefix")
+            user = os.path.join(cleanup.WINE_PREFIX, "drive_c", "users", "steamuser")
+            outside = os.path.join(tmp, "outside")
+
+            def put(*parts):
+                path = os.path.join(*parts)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write("x")
+
+            put(user, "Desktop", "wine_ui_fixes.tox")
+            put(user, "AppData", "cache.toe")
+            put(outside, "mine.toe")
+            os.symlink(outside, os.path.join(user, "Videos"))
+            os.symlink("steamuser", os.path.join(os.path.dirname(user), "me"))
+            dest = os.path.join(tmp, "TouchDesigner-projects")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ok = cleanup.keep_projects()
+            check("nothing to keep: no folder is made", ok and not os.path.exists(dest))
+
+            put(user, "Desktop", "NewProject.1.TOE")
+            put(user, "Desktop", "media", "clip.mov")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ok = cleanup.keep_projects()
+            check("the project and its media are moved", ok and os.path.isfile(os.path.join(dest, "steamuser", "Desktop", "NewProject.1.TOE"))
+                  and os.path.isfile(os.path.join(dest, "steamuser", "Desktop", "media", "clip.mov")))
+            check("AppData and links are left alone", os.listdir(os.path.join(dest, "steamuser")) == ["Desktop"] and os.path.isfile(os.path.join(outside, "mine.toe")))
+
+            put(user, "Documents", "b.toe")
+            with contextlib.redirect_stdout(io.StringIO()):
+                cleanup.keep_projects()
+            check("an older folder is not overwritten", os.path.isfile(os.path.join(dest + "-2", "steamuser", "Documents", "b.toe")))
+        finally:
+            cleanup.WINE_PREFIX = saved
+            if home is not None:
+                os.environ["HOME"] = home
+
+
 def test_windows_tool_paths():
     """TD's console tools run by their Windows path (no console window on proton11)."""
     print("\n=== TD tools by Windows path ===")
@@ -3721,6 +3771,7 @@ def main():
     test_progress_bar_format()
     test_install_keeps_user_installer()
     test_uninstall_one_version()
+    test_uninstall_keeps_projects()
     test_ci_tests_the_proposed_code()
     test_install_sh_sync()
     test_self_update()

@@ -27,6 +27,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- **Uninstalling everything deleted the projects saved inside the install.** TouchDesigner saves on
+  its own `C:` Desktop by default. They are now moved to `~/TouchDesigner-projects` first.
+- **A full uninstall ended with a Python error** and left `td-editor` and an icon behind.
 - **Proton could not start on Ubuntu 24.04** and the distros based on it
   (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its
   own `umu-run`.

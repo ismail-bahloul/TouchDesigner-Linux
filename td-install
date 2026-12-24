@@ -175,6 +175,8 @@ def main():
                 # fall back to its default action and start an install
                 if args.non_interactive:
                     break
+                if not os.path.exists(__file__):
+                    break  # a full uninstall removed this installer too: no menu to go back to
                 if not did_uninstall:
                     continue  # Back pressed, skip pause
             case _:
