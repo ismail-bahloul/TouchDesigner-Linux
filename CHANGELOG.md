@@ -42,6 +42,7 @@ All notable changes to this project are documented here.
   the older 64-bit ones. Those are now updated first.
 - **Container mode hung or failed on X11 sessions** (`Authorization required`): the display refused the
   container because its hostname is different.
+- **On Arch, the errors of pacman were hidden** when a package could not be installed.
 - **On Arch, no more sudo prompt** when the packages are already there.
 - **One failed font download stopped a new Proton install.** A font that cannot be downloaded is now
   skipped, only the core fonts are required.

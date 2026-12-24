@@ -436,10 +436,11 @@ def _install_pacman() -> None:
             ["sudo", "pacman", "-S", "--needed", "--noconfirm", "--quiet"]
             + PACMAN_PACKAGES,
             check=True,
-            stderr=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError:
-        error("Failed to install packages. Try: sudo pacman -Syu")
+        error("pacman could not install the packages.")
+        info("Your package list is probably out of date. Update your system, then run the same command again:")
+        info("  sudo pacman -Syu")
         raise SystemExit(1)
 
 
