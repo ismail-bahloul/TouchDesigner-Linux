@@ -13,7 +13,7 @@
 | Virtual webcam (SpoutCam) | ❌ | Windows virtual cameras like SpoutCam are not exposed to the embedded Chromium that browser-based plugins (e.g. MediaPipe) use to grab video, so they never show up in the camera list. Wine has no equivalent for a DirectShow virtual-camera filter. Workaround: a Linux virtual camera (NDI out of TD into a native receiver writing to `v4l2loopback`) |
 | MediaPipe | ✅ | Tested on Proton with the [torinmb plugin](https://github.com/torinmb/mediapipe-touchdesigner) v0.6.1 and a USB webcam, on NVIDIA and an AMD iGPU. Face, hands and pose get about 25 detections/s each from a 30 FPS webcam. Segmentation gets about 23/s on an RTX 3070 Laptop but only 4 to 5/s on the iGPU. Not tested on Soda |
 | Audio Device In / Out | ✅ | Tested on Proton through PipeWire, the sound comes back clean. ASIO is not tested |
-| MIDI In / Out | ⚠️ | Tested on Proton with virtual ports, in and out. Output to software synths (ports that ALSA marks as synths) doesn't work yet, the fix is ready for the next runner build |
+| MIDI In / Out | ⚠️ | Tested on Proton with virtual ports, in and out. Output doesn't work yet to the few ports that ALSA marks as synths, the fix is ready for the next runner build |
 | VST3 | ✅ | Tested on Proton: an effect and a synth both give sound, and the plugin window opens |
 | Touch In / Out TOP | ✅ | Tested on Proton between two TOPs on the same machine |
 | NVIDIA TOPs (Background, Denoise, Upscaler, RTX Video) | ⚠️ | ❌ on Soda: CUDA/TensorRT fail to initialise. ✅ on Proton (patched nvcuda + NVIDIA Video Effects SDK), see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
