@@ -34,6 +34,9 @@ All notable changes to this project are documented here.
   its own `C:` Desktop by default. They are now moved to `~/TouchDesigner-projects` first.
 - **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
   minutes. The installer now says why and how to fix it. Seen on CachyOS after a boost update.
+- **`touchdesigner` did not find an install made with `TD_BASE_DIR`**, except in container mode. The
+  command and the shortcut now remember the folder.
+- **Running the installer again downloaded TouchDesigner again** even when that version was installed.
 - **A full uninstall ended with a Python error** and left `td-editor` and an icon behind.
 - **Proton could not start on Ubuntu 24.04** and the distros based on it
   (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its

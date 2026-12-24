@@ -152,8 +152,9 @@ def run_install(args):
                 raise SystemExit(1)
             td_version = args.td_version if args.td_version != "latest" else versions[0]
             info(f"Non-interactive mode: selected version {td_version}")
-            downloaded = not os.path.isfile(installer_download_path(td_version))
-            td_exe_path = download_touchdesigner(td_version)
+            if not _already_installed(td_version):
+                downloaded = not os.path.isfile(installer_download_path(td_version))
+                td_exe_path = download_touchdesigner(td_version)
         else:
             try:
                 selected = select_version_interactive(versions)
@@ -177,8 +178,9 @@ def run_install(args):
                         td_exe_path = download_touchdesigner("", installer_path=path)
             else:
                 td_version = selected
-                downloaded = not os.path.isfile(installer_download_path(td_version))
-                td_exe_path = download_touchdesigner(td_version)
+                if not _already_installed(td_version):
+                    downloaded = not os.path.isfile(installer_download_path(td_version))
+                    td_exe_path = download_touchdesigner(td_version)
 
     # Step 6: Install TouchDesigner
     if td_exe_path and not args.dry_run:
@@ -267,6 +269,17 @@ def run_install(args):
     info("Or run: touchdesigner  (or ~/.local/bin/launch-touchdesigner.sh)")
 
 
+def _already_installed(version: str) -> bool:
+    """Running the installer again must not download the same 3 GB again."""
+    from .touchdesigner import WINE_PREFIX
+
+    exe = os.path.join(WINE_PREFIX, "drive_c", "Program Files", f"TouchDesigner {version}", "bin", "TouchDesigner.exe")
+    if not os.path.isfile(exe):
+        return False
+    success(f"TouchDesigner {version} is already installed")
+    return True
+
+
 def _pick_installer_file() -> str | None:
     """Open a GUI file picker for the TouchDesigner installer.
     Falls back to None if no GUI file picker is available."""
@@ -336,7 +349,7 @@ def _pick_installer_file() -> str | None:
 
 
 def _warn_low_disk() -> None:
-    """A new install takes about 14 GB, plus 3 GB while TouchDesigner is being installed."""
+    """A new install takes about 13 GB, plus 3 GB while TouchDesigner is being installed."""
     from .utils import TD_BASE_DIR
 
     if os.path.isdir(os.path.join(TD_BASE_DIR, "prefix")):

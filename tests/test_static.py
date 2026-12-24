@@ -1696,6 +1696,39 @@ def test_installer_command():
 # =============================================================================
 
 
+def test_commands_remember_base_dir():
+    print("\n── Install in another folder (TD_BASE_DIR) ──")
+    from unittest import mock
+
+    from td_lib import launcher
+
+    tmp = tempfile.mkdtemp(prefix="td_base_dir_")
+    try:
+        base, target = os.path.join(tmp, "it's here"), os.path.join(tmp, "src", "td-install")
+        os.makedirs(os.path.dirname(target))
+        with open(target, "w") as f:
+            f.write('#!/bin/bash\necho "BASE=$TD_BASE_DIR"\n')
+        os.chmod(target, 0o755)
+        td_install, main = os.path.join(tmp, "td-install"), os.path.join(tmp, "launch")
+        env = {k: v for k, v in os.environ.items() if k != "TD_BASE_DIR"}
+        env.update(HOME=os.path.join(tmp, "home"), PATH=f"{tmp}:{env['PATH']}")
+
+        def run(*cmd, **extra):
+            return subprocess.run(["bash", *cmd], capture_output=True, text=True, timeout=20, env={**env, **extra}).stdout.strip()
+
+        with mock.patch.multiple(launcher, TD_BASE_DIR=base, TD_INSTALL_COMMAND=td_install, LAUNCHER_PATH=main,
+                                 TD_COMMAND=os.path.join(tmp, "touchdesigner"),
+                                 installer_command_target=lambda: target):
+            launcher.create_launcher_script()
+        check("td-install finds an install made in another folder", run(td_install) == f"BASE={base}")
+        check("touchdesigner selftest finds it too", run(main, "selftest") == f"BASE={base}")
+        check("TD_BASE_DIR in the environment still wins", run(main, "selftest", TD_BASE_DIR="/x") == "BASE=/x")
+        with open(main) as f:
+            check("the launcher itself uses that folder", "it" in f.read().split("RUNNER_DIR=")[0].split("TD_BASE_DIR=")[1])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_launcher_container_shim():
     print("\n\u2500\u2500 Launcher container shim \u2500\u2500")
     from td_lib.launcher import LAUNCHER_PATH, TD_COMMAND, create_launcher_script
@@ -2464,6 +2497,14 @@ def test_install_keeps_user_installer():
         _put(dest, "already there")
         run()
         check("an installer that was already there is kept", os.path.isfile(dest))
+        os.remove(dest)
+        exe = os.path.join(tmp, "p", "drive_c", "Program Files", "TouchDesigner 2025.99999", "bin", "TouchDesigner.exe")
+        os.makedirs(os.path.dirname(exe))
+        _put(exe, "x")
+        with mock.patch.object(touchdesigner, "WINE_PREFIX", os.path.join(tmp, "p")), \
+                mock.patch.object(touchdesigner, "download_touchdesigner", side_effect=AssertionError):
+            run()
+        check("running it again does not download an installed version again", not os.path.exists(dest))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -3852,6 +3893,7 @@ def main():
     test_desktop_icons_optional_tool()
     test_headless_auto_detect()
     test_launcher_script()
+    test_commands_remember_base_dir()
     test_launcher_container_shim()
     test_touchdesigner_command()
     test_installer_command()

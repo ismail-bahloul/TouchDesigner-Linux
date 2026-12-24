@@ -61,6 +61,16 @@ def is_installer_command(path: str) -> bool:
     return head.startswith("#!/bin/bash") and INSTALLER_COMMAND_MARKER in head
 
 
+def _remember_base_dir() -> str:
+    """Shell lines that make a command find an install made with TD_BASE_DIR set.
+
+    Shortcuts and later commands run without that variable. Setting it still wins.
+    """
+    if TD_BASE_DIR == os.path.expanduser("~/.local/share/touchdesigner-linux"):
+        return ""
+    return f'[ -n "$TD_BASE_DIR" ] || TD_BASE_DIR={shlex.quote(TD_BASE_DIR)}\nexport TD_BASE_DIR\n'
+
+
 def create_installer_command() -> str | None:
     """Put ``td-install`` on the PATH, next to the ``touchdesigner`` command.
 
@@ -76,7 +86,7 @@ def create_installer_command() -> str | None:
     quoted = shlex.quote(target)
     content = f'''#!/bin/bash
 # TouchDesigner-Linux installer command --- {INSTALLER_COMMAND_MARKER}
-if [ ! -x {quoted} ]; then
+{_remember_base_dir()}if [ ! -x {quoted} ]; then
     echo "td-install: {target} is missing." >&2
     echo "Reinstall with: curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash" >&2
     exit 1
@@ -132,14 +142,7 @@ if [ -z "${{DISTROBOX_ENTER_PATH:-}}" ] && command -v distrobox >/dev/null 2>&1;
 fi
 '''
 
-    # A non-default TD_BASE_DIR (e.g. to escape a noexec $HOME) lives inside
-    # the container, so it must be baked in - desktop shortcuts launch the
-    # launcher from the host without that env var.
-    baked_base = ""
-    if container_mode and TD_BASE_DIR != os.path.expanduser(
-        "~/.local/share/touchdesigner-linux"
-    ):
-        baked_base = f'export TD_BASE_DIR="{TD_BASE_DIR}"\n'
+    baked_base = _remember_base_dir()
 
     # ── Template: note that {{ and }} escape literal braces in the f-string ──
     launcher_content = f'''#!/bin/bash

@@ -32,7 +32,7 @@ touchdesigner install
 > `[multilib]` repository in `/etc/pacman.conf` (uncomment its two lines) and run
 > `sudo pacman -Syu` first, otherwise `paru` cannot resolve the `lib32-*` dependencies.
 
-> About 14 GB of disk, 17 during the install (3-5 GB on the old Soda runner).
+> About 13 GB of disk, 17 during the install (3-5 GB on the old Soda runner).
 
 > NVIDIA users: install the GPU driver first, then reboot. On SteamOS, the
 > read-only root is disabled automatically (needs your sudo password).
