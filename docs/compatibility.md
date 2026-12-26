@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Launch and runtime | ✅ | App launches normally and runs reliably |
 | UI rendering | ✅ | Correct on Proton. On Soda it needs `wine_ui_fixes.tox`, added to your project on launch |
+| File dialogs | ✅ | On Proton, TouchDesigner opens the ones of your desktop (tested with the KDE and GTK dialogs). On Soda, Wine's |
 | Real-time visuals | ✅ | Live updates and interaction are smooth |
 | Inputs / outputs | ✅ | External outputs and inputs are functional in tested scenarios |
 | Second screen (Window COMP) | ✅ | Tested on Proton on an HDMI output of the NVIDIA GPU, 1080p, KDE Wayland: borderless, exclusive and Perform Mode stay at 60 FPS. If the screen is disabled while the window is open, the window moves to the main screen. Close and reopen it once the screen is back |

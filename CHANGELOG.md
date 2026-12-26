@@ -12,6 +12,9 @@ All notable changes to this project are documented here.
 - **Installs made with `--runner proton11` move to it** with `touchdesigner update`. The license stays.
 - **Projects are not modified anymore on Proton.** The cut letters are fixed in Wine, so
   `wine_ui_fixes.tox` is only used on Soda.
+- **Open, Save and Import use the file dialog of your desktop** on Proton (KDE, GNOME...) instead of Wine's
+  old one. Based on [wine-native-file-picker](https://github.com/Camstraps/wine-native-file-picker) by
+  Camstraps.
 - **umu-launcher is installed for you** when your system doesn't have it.
 - **The AUR package only contains the `touchdesigner` command.** TouchDesigner is installed in your
   home with `touchdesigner install`, by the same code as the one-liner, so it gets Proton too and

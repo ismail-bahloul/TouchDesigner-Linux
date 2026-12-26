@@ -112,6 +112,10 @@ Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the 
 - touchdesigner-proton, checksum pinned, in `runner/`.
   Wine Mono and Gecko are not in it, TouchDesigner doesn't use them. If a plugin needs .NET or HTML, Wine
   shows a window to download them: click Install.
+- The file dialogs of your desktop, through XDG Desktop Portal. Without a portal, or with
+  `export PROTON_USE_PORTAL_FILE_DIALOG=0` in `proton11.user.env`, you get Wine's. VST plugins may still
+  open Wine's dialog. `C:` is not in the sidebar of the desktop's dialog: it is `prefix/drive_c` in the
+  install folder. Tested with the KDE and GTK dialogs, not on a real GNOME session.
 - [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), which runs Proton in
   Valve's container. Your system's `umu-run` is used if there is one, otherwise the portable build
   goes in `umu/`.
