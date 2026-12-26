@@ -427,7 +427,7 @@ def install_proton_build() -> bool:
 
     zst = bool(PROTON_ZST_SHA256 and shutil.which("zstd"))
     url = PROTON_URL.removesuffix(".gz") + ".zst" if zst else PROTON_URL
-    info(f"Downloading {PROTON_NAME} (~{350 if zst else 600} MB)...")
+    info(f"Downloading {PROTON_NAME} (~{215 if zst else 370} MB)...")
     ensure_dir(TD_BASE_DIR)
     tarball = os.path.join(TD_BASE_DIR, os.path.basename(url))
     staging = RUNNER_DIR + ".new"
