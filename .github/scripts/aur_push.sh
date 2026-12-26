@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Push the AUR package (every tracked file in dist/arch/) to aur.archlinux.org.
 #
-# Used by .github/workflows/aur.yml (on each release) and bump-td.yml (on a
-# TouchDesigner bump). The whole directory is mirrored, not just PKGBUILD and
-# .SRCINFO: the launcher and the .install file ship in the package too, and
-# copying only the first two left the AUR launcher without the 1.8.4 `--dpi`
-# changes until 1.9.1.
+# Used by .github/workflows/aur.yml on each release. The whole directory is
+# mirrored, not just PKGBUILD and .SRCINFO: the other files are sources too.
 #
 # Needs AUR_SSH_KEY (a private key registered on aur.archlinux.org). Without it
 # the push is skipped and the script exits 0. Nothing is committed when the

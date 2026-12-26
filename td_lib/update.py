@@ -13,7 +13,7 @@ def run_update(args) -> None:
     print_banner(__version__)
     info("Starting TouchDesigner update...\n")
 
-    from .runner import RUNNER_PROTON11, get_runner_kind, update_proton_runner
+    from .runner import RUNNER_PROTON11, get_runner_kind, needs_font_fix, update_proton_runner
 
     proton = get_runner_kind() == RUNNER_PROTON11
 
@@ -40,16 +40,9 @@ def run_update(args) -> None:
         download_winetricks()
         success("Winetricks updated")
 
-    # 3b. Lucida Console mono font (fixes existing prefixes that lack it)
-    from .wine import install_lucida_console
-
-    info("Installing Lucida Console mono font...")
-    if install_lucida_console():
-        success("Lucida Console font updated")
-
     # 4. DXVK (Proton manages its own) / Proton runner scripts
     if proton:
-        info("Updating the Proton runner scripts...")
+        info("Updating the Proton runner...")
         update_proton_runner()
     else:
         from .wine import install_dxvk
@@ -58,14 +51,22 @@ def run_update(args) -> None:
         install_dxvk(enable=args.dxvk)
         success("DXVK updated")
 
-    # 5. Font fix
-    from .desktop import distribute_font_fix, install_font_fix
+    # 4b. Lucida Console mono font (fixes existing prefixes that lack it)
+    from .wine import install_lucida_console
 
-    info("Updating wine_ui_fixes.tox...")
-    fix_path = install_font_fix()
-    if fix_path:
-        distribute_font_fix()
-        success("UI fixes updated")
+    info("Installing Lucida Console mono font...")
+    if install_lucida_console():
+        success("Lucida Console font updated")
+
+    # 5. Font fix (touchdesigner-proton does not need it)
+    if needs_font_fix():
+        from .desktop import distribute_font_fix, install_font_fix
+
+        info("Updating wine_ui_fixes.tox...")
+        fix_path = install_font_fix()
+        if fix_path:
+            distribute_font_fix()
+            success("UI fixes updated")
 
     # 6. Desktop shortcuts (regenerate)
     from .desktop import create_shortcuts, create_versioned_shortcuts
@@ -75,10 +76,11 @@ def run_update(args) -> None:
     create_versioned_shortcuts(icon_path)
 
     # 7. Patch .toe files in all installed TouchDesigner versions
-    from .patches import patch_toe_projects_in_drive
+    if needs_font_fix():
+        from .patches import patch_toe_projects_in_drive
 
-    info("Patching .toe files...")
-    patch_toe_projects_in_drive()
+        info("Patching .toe files...")
+        patch_toe_projects_in_drive()
 
     # 8. Re-apply file associations (in case of update)
     from .desktop import associate_files

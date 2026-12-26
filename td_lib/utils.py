@@ -260,59 +260,71 @@ def _download_with_cli(
 
 
 def _download_with_progress(
-    url: str, dest: str, label: str, timeout: int, user_agent: str
+    url: str, dest: str, label: str, timeout: int, user_agent: str, retries: int = 3
 ) -> bool:
-    """Download with a clean progress bar using urllib."""
+    """Download with a clean progress bar using urllib.
+
+    A connection that drops goes on from where it stopped: the TouchDesigner
+    installer is over 3 GB. Gives up after ``retries`` attempts without new data.
+    """
+    import http.client
+    import urllib.error
     import urllib.request
 
-    req = urllib.request.Request(url)
-    if user_agent:
-        req.add_header("User-Agent", user_agent)
+    open(dest, "wb").close()
+    start = time.time()
+    done = total = best = failures = 0
+    shown = 0.0
+    problem = None
+    while True:
+        problem = None
+        req = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
+        if user_agent:
+            req.add_header("User-Agent", user_agent)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                if done and response.status != 206:  # no resume on this server
+                    done = 0
+                if not done:
+                    total = int(response.headers.get("Content-Length", 0))
+                with open(dest, "r+b") as f:
+                    f.seek(done)
+                    f.truncate()
+                    while chunk := response.read(262144):
+                        f.write(chunk)
+                        done += len(chunk)
+                        if time.time() - shown > 0.2 or done == total:
+                            shown = time.time()
+                            _print_progress(label, done, total, shown - start)
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise
+            problem = e
+        except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as e:
+            problem = e
+        if not problem and (not total or done >= total):
+            print()
+            return True
+        failures = 0 if done > best else failures + 1
+        best = max(best, done)
+        if failures >= retries:
+            print()
+            if problem:
+                raise problem
+            return False  # closed too early every time: never report a partial file as complete
+        time.sleep(failures)
 
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        total = int(response.headers.get("Content-Length", 0))
-        downloaded = 0
-        chunk_size = 8192
 
-        with open(dest, "wb") as f:
-            start = time.time()
-            while True:
-                chunk = response.read(chunk_size)
-                if not chunk:
-                    break
-                f.write(chunk)
-                downloaded += len(chunk)
-
-                if total > 0:
-                    pct = downloaded * 100 // total
-                    bar_len = 30
-                    filled = bar_len * downloaded // total
-                    bar = (
-                        "=" * (filled - 1) + ">" + "-" * (bar_len - filled)
-                        if filled > 0
-                        else "-" * bar_len
-                    )
-                    elapsed = time.time() - start
-                    speed = downloaded / (1024 * 1024 * max(elapsed, 0.1))
-                    print(
-                        f"\r  {label}: [{bar}] {pct}% ({downloaded / 1024 / 1024:.0f}/{total / 1024 / 1024:.0f} MB) {speed:.1f} MB/s",
-                        end="",
-                        flush=True,
-                    )
-                else:
-                    elapsed = time.time() - start
-                    speed = downloaded / (1024 * 1024 * max(elapsed, 0.1))
-                    print(
-                        f"\r  {label}: {downloaded / 1024 / 1024:.1f} MB @ {speed:.1f} MB/s",
-                        end="",
-                        flush=True,
-                    )
-
-        print()
-        # A clean EOF before Content-Length bytes is a truncated transfer
-        # (proxies/CDNs can close mid-stream). Report it as a failure so the
-        # caller doesn't cache a partial file.
-        return downloaded >= total if total > 0 else True
+def _print_progress(label: str, done: int, total: int, elapsed: float) -> None:
+    mb = 1024 * 1024
+    speed = done / (mb * max(elapsed, 0.1))
+    if total > 0:
+        filled = 30 * done // total
+        bar = "=" * (filled - 1) + ">" + "-" * (30 - filled) if filled > 0 else "-" * 30
+        text = f"[{bar}] {done * 100 // total}% ({done // mb}/{total // mb} MB) {speed:.1f} MB/s"
+    else:
+        text = f"{done / mb:.1f} MB @ {speed:.1f} MB/s"
+    print(f"\r  {label}: {text}", end="", flush=True)
 
 
 # ── Checksums ────────────────────────────────────────────────────────────────
@@ -350,13 +362,17 @@ def ensure_dir(path: str):
 _SAFE_RM_BLOCKLIST = frozenset({"/", "/home", "/etc", "/usr", "/opt", "/var", "/bin", "/sbin", "/lib", "/lib64", "/usr/local"})
 
 
+# Installed by the AUR package
+PACKAGE_COMMAND = "/usr/bin/touchdesigner"
+
+
 def install_command(args: str = "", env: str = "") -> str:
     """The install command to show to the user, with ``args`` and ``env`` in the right place.
 
-    ``touchdesigner`` only exists once an install went through, so before that
-    (and on the AUR package, where pacman owns it) this is the one-liner.
+    ``touchdesigner`` only exists once an install went through (or with the AUR
+    package), so before that this is the one-liner.
     """
-    if os.path.exists(os.path.expanduser("~/.local/bin/touchdesigner")):
+    if any(map(os.path.exists, (os.path.expanduser("~/.local/bin/touchdesigner"), PACKAGE_COMMAND))):
         return " ".join(filter(None, (env, "touchdesigner install", args)))
     return " ".join(filter(None, (f"curl -sSL {INSTALL_SH_URL} |", env, "bash -s --", args)))
 

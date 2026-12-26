@@ -113,6 +113,7 @@ PACMAN_PACKAGES = [
     "wget",
     "tar",
     "xz",
+    "zstd",
     "file",
     "cabextract",
     "unzip",
@@ -150,6 +151,7 @@ APT_PACKAGES = [
     "wget",
     "tar",
     "xz-utils",
+    "zstd",
     "file",
     "cabextract",
     "unzip",
@@ -204,10 +206,11 @@ DNF_PACKAGES = [
     "wget",
     "tar",
     "xz",
+    "zstd",
     "file",
     "cabextract",
     "unzip",
-    "p7zip",
+    "/usr/bin/7z",  # p7zip-plugins, then 7zip in newer releases (p7zip only has 7za there)
     "innoextract",
     "vulkan-loader",
     "vulkan-loader.i686",
@@ -268,6 +271,7 @@ ZYPPER_BASE_PACKAGES = [
     "wget",
     "tar",
     "xz",
+    "zstd",
     "file",
     "cabextract",
     "unzip",
@@ -371,7 +375,19 @@ def install_packages(distro: DistroInfo) -> None:
 # ── Pacman ───────────────────────────────────────────────────────────────────
 
 
+def _pacman_missing() -> bool:
+    """True unless pacman says every package is there (the AUR package depends on them)."""
+    try:
+        return subprocess.run(["pacman", "-T", *PACMAN_PACKAGES], capture_output=True).returncode != 0
+    except OSError:
+        return True
+
+
 def _install_pacman() -> None:
+    if not _pacman_missing():
+        success("Required packages already installed")
+        return
+
     # SteamOS (and forks like HoloISO) ship a read-only root filesystem:
     # pacman cannot write until it is disabled. The signal is the
     # distro-specific tool itself, not the ID - keying on it covers every
@@ -424,10 +440,11 @@ def _install_pacman() -> None:
             ["sudo", "pacman", "-S", "--needed", "--noconfirm", "--quiet"]
             + PACMAN_PACKAGES,
             check=True,
-            stderr=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError:
-        error("Failed to install packages. Try: sudo pacman -Syu")
+        error("pacman could not install the packages.")
+        info("Your package list is probably out of date. Update your system, then run the same command again:")
+        info("  sudo pacman -Syu")
         raise SystemExit(1)
 
 
@@ -629,6 +646,12 @@ def _install_dnf() -> None:
     # Enable RPM Fusion on Fedora
     _enable_rpm_fusion()
 
+    outdated = _dnf_before_32bit()
+    if outdated:
+        info("Updating the packages that also get a 32-bit version...")
+        # Not fatal: the install below fails with its own message if it matters
+        subprocess.run(["sudo", "dnf", "upgrade", "-y", *outdated], check=False)
+
     info("Installing required packages...")
     try:
         subprocess.run(
@@ -639,6 +662,19 @@ def _install_dnf() -> None:
         error("Failed to install packages")
         info("Try: sudo dnf upgrade --refresh")
         raise SystemExit(1)
+
+
+def _dnf_before_32bit() -> list[str]:
+    """Installed 64-bit packages whose 32-bit version is about to be added.
+
+    Both must have the same version, or their common files conflict and dnf installs
+    nothing. It takes the newest 32-bit one, but does not update the 64-bit one.
+    """
+    def installed(pkg: str) -> bool:
+        return subprocess.run(["rpm", "-q", pkg], capture_output=True).returncode == 0
+
+    names = [p.removesuffix(".i686") for p in DNF_PACKAGES if p.endswith(".i686")]
+    return [n for n in names if installed(f"{n}.x86_64") and not installed(f"{n}.i686")]
 
 
 def _enable_rpm_fusion() -> None:

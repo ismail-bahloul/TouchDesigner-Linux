@@ -49,21 +49,32 @@ TD_INSTALL_DIR = os.path.join(WINE_PREFIX, "drive_c", "Program Files", "TouchDes
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0"
 
 
+def _dir_size(path: str) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(root, name)).st_size
+    return total
+
+
 def _run_with_progress(
-    cmd: list[str], label: str = "", env: dict | None = None, timeout: int = 600, every: int = 10
+    cmd: list[str], label: str = "", env: dict | None = None, timeout: int = 3600, every: int = 10,
+    target: str = "",
 ) -> subprocess.CompletedProcess:
-    """Run a command with a heartbeat progress message every ``every`` seconds."""
+    """Run a command with a heartbeat progress message every ``every`` seconds.
+
+    With ``target``, the message also says how much was written in that folder.
+    """
     import time
 
     stop_heartbeat = threading.Event()
 
     def _heartbeat():
         start = time.time()
-        while not stop_heartbeat.is_set():
-            elapsed = int(time.time() - start)
-            if elapsed > 0 and elapsed % every == 0:
-                info(f"{label} ({elapsed}s)")
-            time.sleep(1)
+        while not stop_heartbeat.wait(every):
+            size = f"{_dir_size(target) / 1e9:.1f} GB, " if target else ""
+            info(f"{label} ({size}{int(time.time() - start)}s)")
 
     thread = threading.Thread(target=_heartbeat, daemon=True)
     thread.start()
@@ -330,7 +341,7 @@ def download_touchdesigner(
         success(f"File already downloaded: {dest}")
         return dest
 
-    info(f"Downloading {filename} (~2 GB)...")
+    info(f"Downloading {filename} (~3 GB)...")
     if not download_file(
         url,
         dest,
@@ -389,13 +400,12 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
     env["WINEDLLOVERRIDES"] = ";".join(overrides + ["winemenubuilder.exe=d"])
 
     win_dir = "C:\\Program Files\\" + os.path.basename(install_dir)
-    info("This installer is too new for innoextract: running it silently in Wine instead")
-    info("This takes a few minutes, with no window")
+    info("Running TouchDesigner's own installer silently in Wine: a few minutes, with no window")
     with _keep_derivative_license():
         result = _run_with_progress(
             [wine["wine64"], setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
              "/SP-", f"/DIR={win_dir}"],
-            "Installing TouchDesigner...", env=env, timeout=3600, every=30,
+            "Installing TouchDesigner...", env=env, timeout=3 * 3600, every=30, target=install_dir,
         )
     if not os.path.isfile(os.path.join(install_dir, "bin", "TouchDesigner.exe")):
         error(f"The TouchDesigner installer did not complete (exit code {result.returncode})")
@@ -404,6 +414,20 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
             info(f"  {line}")
         return False
     return True
+
+
+def _innoextract_error() -> str:
+    """Why innoextract cannot start (a missing library after a system update), or ""."""
+    try:
+        result = subprocess.run(
+            ["innoextract", "--version"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    if result.returncode == 0:
+        return ""
+    return (result.stderr.strip().splitlines() or [f"exit code {result.returncode}"])[0]
 
 
 def _extract_with_innoextract(exe_path: str, install_dir: str) -> bool | None:
@@ -461,7 +485,13 @@ def _extract_with_innoextract(exe_path: str, install_dir: str) -> bool | None:
             "Extracting TouchDesigner files...",
         )
         if result.returncode != 0:
-            # A setup format innoextract does not know yet
+            broken = _innoextract_error()
+            if broken:
+                warning(f"innoextract does not start: {broken}")
+                info("Your system's package is broken, often until your distro rebuilds it after an update.")
+                info("The install goes on without it, but it can take 40 minutes instead of 2.")
+                info("To go faster: Ctrl+C, update or reinstall innoextract, then run the same command again.")
+            # Otherwise a setup format innoextract does not know yet
             return None
 
         # Verify structure

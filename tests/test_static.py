@@ -6,15 +6,32 @@ Runs unit-level validation for all td_lib modules.
 Safe to run anywhere: no sudo, no Wine, no system modifications.
 """
 
+import atexit
 import hashlib
+import http.server
 import os
+import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+# A temporary home, set before td_lib is imported (it computes its paths then): the tests
+# never write to the real ~/.local, where the user's own launcher lives.
+TEST_HOME = tempfile.mkdtemp(prefix="td_test_home_")
+atexit.register(shutil.rmtree, TEST_HOME, ignore_errors=True)
+os.environ["HOME"] = TEST_HOME
+for _var in ("TD_BASE_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+    os.environ.pop(_var, None)
+
+import td_lib.runner  # noqa: E402
+
+# On a restricted Ubuntu, never add the real AppArmor profile from a test
+td_lib.runner.USERNS_RESTRICTION = os.path.join(TEST_HOME, "no-restriction")
 
 PASS = 0
 FAIL = 0
@@ -56,6 +73,11 @@ def test_imports():
     from td_lib import __version__
 
     check(f"td_lib version = {__version__}", bool(__version__))
+
+    from td_lib.launcher import LAUNCHER_PATH
+    from td_lib.utils import TD_BASE_DIR
+
+    check("the tests run in a temporary home", all(p.startswith(TEST_HOME + os.sep) for p in (LAUNCHER_PATH, TD_BASE_DIR)))
 
     from td_lib.cli import parse_args
 
@@ -215,6 +237,23 @@ def test_cli_args():
 # =============================================================================
 
 
+def test_container_x11_cookies():
+    import struct
+
+    from td_lib.container import _wildcard_xauth
+
+    def entry(family, *fields):
+        return struct.pack(">H", family) + b"".join(struct.pack(">H", len(f)) + f for f in fields)
+
+    rest = (b"0", b"MIT-MAGIC-COOKIE-1", b"0123456789abcdef")
+    local, wild = entry(256, b"pc", *rest), entry(65535, b"", *rest)
+    check("X11 cookie of this machine works under any hostname",
+          _wildcard_xauth(local, "pc") == entry(65535, b"pc", *rest))
+    check("X11 wildcard cookie is kept", _wildcard_xauth(wild, "pc") == wild)
+    check("X11 cookies of other machines are dropped", _wildcard_xauth(local, "other") == b"")
+    check("truncated X11 cookie file is ignored", _wildcard_xauth(local[:-3], "pc") == b"")
+
+
 def test_container_cli_args():
     print("\n\u2500\u2500 Container CLI args \u2500\u2500")
     from td_lib.cli import parse_args
@@ -324,14 +363,19 @@ def test_install_command():
     from unittest import mock
 
     print("\n\u2500\u2500 Install command shown in messages \u2500\u2500")
+    from td_lib import utils
     from td_lib.utils import install_command
 
     home = tempfile.mkdtemp()
+    package = os.path.join(home, "usr-bin-touchdesigner")
     try:
-        with mock.patch.dict(os.environ, {"HOME": home}):
+        with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(utils, "PACKAGE_COMMAND", package):
             shown = install_command("--container", env="TD_BASE_DIR=/x")
             check("before the first install: the one-liner",
                   shown.startswith("curl -sSL https://") and shown.endswith("install.sh | TD_BASE_DIR=/x bash -s -- --container"))
+            open(package, "w").close()
+            check("with the AUR package: touchdesigner install", install_command() == "touchdesigner install")
+            os.remove(package)
             os.makedirs(os.path.join(home, ".local", "bin"))
             open(os.path.join(home, ".local", "bin", "touchdesigner"), "w").close()
             check("once installed: touchdesigner install",
@@ -366,7 +410,9 @@ def test_install_command():
     check("touchdesigner uninstall --container-remove only removes the container", calls == ["container"])
     for argv in (["install", "--container"], ["update", "--container"]):
         ran = []
+        allowed = []
         with mock.patch.object(sys, "argv", ["td-install", *mod.translate_action_arg(argv)]), \
+             mock.patch("td_lib.runner.allow_umu_sandbox", allowed.append), \
              mock.patch.dict(os.environ), \
              mock.patch.object(container, "find_distrobox", lambda: "distrobox"), \
              mock.patch.object(container, "find_backend", lambda: "podman"), \
@@ -374,7 +420,13 @@ def test_install_command():
              mock.patch.object(container, "ensure_source_in_home", lambda: "/h/td-install"), \
              mock.patch.object(container.subprocess, "call", lambda cmd, env=None: ran.append(cmd) or 0):
             os.environ.pop("DISTROBOX_ENTER_PATH", None)
+            with mock.patch.object(container, "find_backend", lambda: "docker"):
+                container.bootstrap_container()
+            check(f"docker: the host allows umu ({argv[0]})", len(allowed) == 1)
+            allowed.clear()
+            ran.clear()
             container.bootstrap_container()
+        check(f"no AppArmor profile needed with podman ({argv[0]})", not allowed)
         check(f"touchdesigner {argv[0]} --container runs {argv[0]} inside",
               ran == [["distrobox", "enter", container.CONTAINER_NAME, "--", "/h/td-install", f"--{argv[0]}"]])
     for doc in ("container.md", "runners.md", "compatibility.md", "ai-agents.md"):
@@ -1284,10 +1336,6 @@ def test_launcher_script():
             "NVIDIA guard tests the driver (nvidia-smi -L)",
             "nvidia-smi -L" in content,
         )
-        check(
-            "toeexpand has AUR fallback path",
-            "/opt/touchdesigner/td/bin/toeexpand.exe" in content,
-        )
         check("launcher is executable", os.access(path, os.X_OK))
 
         check("WAYLAND_DISPLAY cleared", 'export WAYLAND_DISPLAY=""' in content)
@@ -1297,7 +1345,6 @@ def test_launcher_script():
         check("PYTHONPATH set for user site", 'PYTHONPATH' in content and 'steamuser' in content)
         check("find_wine64 function", 'find_wine64()' in content)
         check("WINE64_BIN variable", 'WINE64_BIN=' in content)
-        check("AUR fallback path", '/opt/touchdesigner/wine/bin/wine64' in content)
 
         # CLI: flags answered without launching TD; unknown flags rejected
         from td_lib import __version__
@@ -1359,6 +1406,22 @@ def test_launcher_script():
                 and f"TouchDesigner-Linux v{_ver}" in result.stdout
             )
             check("-v shows tool + installed versions", ok)
+
+            # The runner is in the output too: bug reports need it
+            with tempfile.TemporaryDirectory() as base:
+                os.makedirs(os.path.join(base, "runner"))
+                with open(os.path.join(base, "runner", "version"), "w") as f:
+                    f.write("1798101100 TD-Proton-test\n")
+                shown = []
+                for kind in ("proton11", "soda"):
+                    with open(os.path.join(base, ".runner"), "w") as f:
+                        f.write(kind + "\n")
+                    shown.append(subprocess.run(
+                        ["bash", path, "-v"], capture_output=True, text=True,
+                        timeout=10, env={**os.environ, "TD_BASE_DIR": base},
+                    ).stdout)
+            check("-v shows the Proton build", "Runner: TD-Proton-test\n" in shown[0])
+            check("-v shows Soda", "Runner: Soda\n" in shown[1])
         except (FileNotFoundError, subprocess.TimeoutExpired):
             skip("launcher -v check (bash not available)")
 
@@ -1631,6 +1694,39 @@ def test_installer_command():
 # =============================================================================
 #  Launcher container shim (distrobox re-exec)
 # =============================================================================
+
+
+def test_commands_remember_base_dir():
+    print("\n── Install in another folder (TD_BASE_DIR) ──")
+    from unittest import mock
+
+    from td_lib import launcher
+
+    tmp = tempfile.mkdtemp(prefix="td_base_dir_")
+    try:
+        base, target = os.path.join(tmp, "it's here"), os.path.join(tmp, "src", "td-install")
+        os.makedirs(os.path.dirname(target))
+        with open(target, "w") as f:
+            f.write('#!/bin/bash\necho "BASE=$TD_BASE_DIR"\n')
+        os.chmod(target, 0o755)
+        td_install, main = os.path.join(tmp, "td-install"), os.path.join(tmp, "launch")
+        env = {k: v for k, v in os.environ.items() if k != "TD_BASE_DIR"}
+        env.update(HOME=os.path.join(tmp, "home"), PATH=f"{tmp}:{env['PATH']}")
+
+        def run(*cmd, **extra):
+            return subprocess.run(["bash", *cmd], capture_output=True, text=True, timeout=20, env={**env, **extra}).stdout.strip()
+
+        with mock.patch.multiple(launcher, TD_BASE_DIR=base, TD_INSTALL_COMMAND=td_install, LAUNCHER_PATH=main,
+                                 TD_COMMAND=os.path.join(tmp, "touchdesigner"),
+                                 installer_command_target=lambda: target):
+            launcher.create_launcher_script()
+        check("td-install finds an install made in another folder", run(td_install) == f"BASE={base}")
+        check("touchdesigner selftest finds it too", run(main, "selftest") == f"BASE={base}")
+        check("TD_BASE_DIR in the environment still wins", run(main, "selftest", TD_BASE_DIR="/x") == "BASE=/x")
+        with open(main) as f:
+            check("the launcher itself uses that folder", "it" in f.read().split("RUNNER_DIR=")[0].split("TD_BASE_DIR=")[1])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_launcher_container_shim():
@@ -2055,11 +2151,9 @@ def test_diagnose_wine():
     from td_lib import diagnose
 
     local = os.path.join(diagnose.TD_BASE_DIR, "runner", "bin", "wine64")
-    aur = "/opt/touchdesigner/wine/bin/wine64"
     for files, proton, expected in (
-        ({aur}, "", aur),
-        ({local, aur}, "", local),
-        ({local, aur}, "Proton via umu", None),
+        ({local}, "", local),
+        ({local}, "Proton via umu", None),
     ):
         with (
             patch("td_lib.runner.describe_runner", return_value=proton),
@@ -2193,26 +2287,6 @@ def test_distro_package_lists():
         "PACMAN_PACKAGES has 32-bit libunwind", "lib32-libunwind" in PACMAN_PACKAGES
     )
 
-    # The AUR package and td-install keep two lists of Arch packages. A
-    # dependency landing in only one of them is how libunwind went missing
-    # from the AUR (#44), so keep them in sync here.
-    repo = os.path.join(os.path.dirname(__file__), "..")
-    pkgbuild = open(os.path.join(repo, "dist", "arch", "PKGBUILD")).read()
-    m = re.search(r"^depends=\((.*?)^\)", pkgbuild, re.S | re.M)
-    check("AUR depends parsed", bool(m))
-    aur_deps = set(re.findall(r"'([^']+)'", m.group(1))) if m else set()
-
-    # python is the interpreter running td-install; git only serves --update.
-    allowed_aur_only = {"python", "git"}
-    check(
-        "AUR depends are installed on Arch by td-install",
-        aur_deps - set(PACMAN_PACKAGES) <= allowed_aur_only,
-    )
-    check(
-        "AUR declares every 32-bit lib td-install installs",
-        {p for p in PACMAN_PACKAGES if p.startswith("lib32-")} <= aur_deps,
-    )
-
 
 def test_pacman_multilib_config():
     print("\n\u2500\u2500 pacman [multilib] handling \u2500\u2500")
@@ -2339,166 +2413,6 @@ def test_progress_bar_format():
     check("progress 100% is all equals", len(bar100) == bar_len)
 
 
-# =============================================================================
-#  AUR launcher parity - the AUR python launcher must not drift from the bash
-#  launcher's font-fix behaviors (this class of drift caused real user bugs)
-# =============================================================================
-
-
-def test_aur_launcher_parity():
-    print("\n\u2500\u2500 AUR launcher font-fix parity \u2500\u2500")
-    repo = os.path.join(os.path.dirname(__file__), "..")
-    path = os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")
-    with open(path) as f:
-        src = f.read()
-
-    check("AUR launcher uses /opt/touchdesigner paths", 'PREFIX = "/opt/touchdesigner"' in src)
-    check(
-        "AUR launcher has version-aware detection",
-        "_tree_fingerprint" in src and "fix_fp" in src and "injected_fp" in src,
-    )
-    check(
-        "AUR launcher fingerprints .text/.table only",
-        'name.endswith(".text")' in src and 'name.endswith(".table")' in src,
-    )
-    check(
-        "AUR launcher replaces stale fix (not merge)",
-        "rmtree(dst, ignore_errors=True)" in src,
-    )
-    check(
-        "AUR launcher filters stale .toc entries",
-        '"wine_ui_fixes" not in ln' in src,
-    )
-    check(
-        "AUR launcher auto-patches NewProject + startup",
-        "auto_patch_toe_files" in src
-        and "newproject.toe" in src.lower()
-        and "startupfilename" in src,
-    )
-
-    # License preservation: the package ProgramData copy must never overwrite
-    # the user's activated licenses, and the backup must happen before it.
-    # Scope the call-order checks to main() so function definitions don't match.
-    main_src = src[src.index("def main()"):]
-    check(
-        "AUR launcher skips Derivative in copy_programdata",
-        'if item.lower() == "derivative":' in src
-        and "continue  # user license data" in src,
-    )
-    check(
-        "AUR launcher backs up license before copy_programdata",
-        main_src.index("had_license = backup_license()")
-        < main_src.index("copy_programdata()"),
-    )
-    check(
-        "AUR launcher restores license after wineboot",
-        main_src.index("ensure_wine_ready()")
-        < main_src.index("if had_license:")
-        < main_src.index("restore_license()"),
-    )
-
-
-def test_aur_launcher_license_preservation():
-    print("\n── AUR launcher license preservation (behavioral) ──")
-    import importlib.util
-
-    repo = os.path.join(os.path.dirname(__file__), "..")
-    launcher_path = os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")
-    spec = importlib.util.spec_from_file_location("aur_launcher_test", launcher_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    tmp = tempfile.mkdtemp(prefix="td_aur_lic_test_")
-    try:
-        data_pd = os.path.join(tmp, "data", "ProgramData")
-        user_pd = os.path.join(
-            tmp, "home", ".local", "share", "touchdesigner-linux",
-            "prefix", "drive_c", "ProgramData",
-        )
-
-        # Package ships a default Derivative/ins2.dat + an unrelated file
-        pkg_der = os.path.join(data_pd, "Derivative")
-        os.makedirs(pkg_der)
-        with open(os.path.join(pkg_der, "ins2.dat"), "w") as f:
-            f.write("PACKAGE-DEFAULT")
-        with open(os.path.join(data_pd, "other.txt"), "w") as f:
-            f.write("other")
-
-        # User prefix has an activated license + other state
-        user_der = os.path.join(user_pd, "Derivative")
-        os.makedirs(user_der)
-        with open(os.path.join(user_der, "ins2.dat"), "w") as f:
-            f.write("USER-ACTIVATED")
-        with open(os.path.join(user_pd, "state.txt"), "w") as f:
-            f.write("state")
-
-        # Point the launcher's globals at the fake tree
-        mod.DATA_DIR = os.path.join(tmp, "data")
-        fake_prefix = os.path.join(
-            tmp, "home", ".local", "share", "touchdesigner-linux", "prefix"
-        )
-        mod.WINE_PREFIX = fake_prefix
-        # LICENSE_DIR is computed at import time; repoint it too
-        mod.LICENSE_DIR = os.path.join(
-            fake_prefix, "drive_c", "ProgramData", "Derivative"
-        )
-
-        # New behavior: copy_programdata must skip Derivative
-        mod.copy_programdata()
-        with open(os.path.join(user_der, "ins2.dat")) as f:
-            check("copy_programdata preserves user license (skips Derivative)",
-                  f.read() == "USER-ACTIVATED")
-        check("copy_programdata still copies other package files",
-              os.path.isfile(os.path.join(user_pd, "other.txt")))
-
-        # Sanity: the old behavior (plain copy2 into Derivative) would clobber
-        shutil.copy2(os.path.join(pkg_der, "ins2.dat"), os.path.join(user_der, "ins2.dat"))
-        with open(os.path.join(user_der, "ins2.dat")) as f:
-            check("old behavior would overwrite the license (sanity)",
-                  f.read() == "PACKAGE-DEFAULT")
-
-        # Backup/restore round-trip must survive a wineboot that clears
-        # Derivative (wineboot doesn't touch the sibling .bak)
-        with open(os.path.join(user_der, "ins2.dat"), "w") as f:
-            f.write("USER-ACTIVATED")
-        mod.backup_license()
-        shutil.rmtree(user_der)  # simulate wineboot clearing Derivative
-        mod.restore_license()
-        with open(os.path.join(user_der, "ins2.dat")) as f:
-            check("backup/restore survives Derivative wipe",
-                  f.read() == "USER-ACTIVATED")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def _load_aur_launcher(tmp, name):
-    """Import the AUR launcher with every path pointed inside ``tmp``."""
-    import importlib.util
-
-    path = os.path.join(
-        os.path.dirname(__file__), "..", "dist", "arch", "touchdesigner-launcher.py"
-    )
-    env = dict(os.environ)
-    try:
-        os.environ["HOME"] = os.path.join(tmp, "home")
-        spec = importlib.util.spec_from_file_location(name, path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.environ.clear()
-        os.environ.update(env)
-    opt = os.path.join(tmp, "opt")
-    mod.PREFIX = opt
-    mod.TD_DIR = os.path.join(opt, "td")
-    mod.DXVK_DIR = os.path.join(opt, "dxvk")
-    mod.DATA_DIR = os.path.join(opt, "data")
-    mod.FIX_FILE = os.path.join(opt, "wine_ui_fixes.tox")
-    mod.LUCIDA_SRC = os.path.join(opt, "lucon.ttf")
-    mod.WINE = os.path.join(opt, "wine64")
-    mod.WINEBOOT = os.path.join(opt, "wineboot")
-    return mod
-
-
 def _put(path, text=""):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -2511,238 +2425,24 @@ def _cat(path):
         return f.read()
 
 
-def test_aur_launcher_keeps_user_prefix():
-    print("\n── AUR launcher keeps the user's prefix (behavioral) ──")
+def test_disk_space_warning():
+    print("\n── Install: free disk space ──")
     import contextlib
     import io
     from unittest import mock
 
-    tmp = tempfile.mkdtemp(prefix="td_aur_prefix_")
-    try:
-        mod = _load_aur_launcher(tmp, "aur_prefix_test")
-        check("AUR launcher test runs in a sandbox", mod.WINE_PREFIX.startswith(tmp))
-        template = os.path.join(mod.PREFIX, "default-prefix")
-        _put(os.path.join(template, "system.reg"), "DEFAULT")
-        _put(os.path.join(template, "user.reg"), "DEFAULT")
-        _put(os.path.join(template, "drive_c", "windows", "system32", "d3d11.dll"), "wined3d")
-        _put(os.path.join(template, "drive_c", "ProgramData", "Derivative", "ins2.dat"), "BLANK")
-        _put(os.path.join(mod.DXVK_DIR, "x64", "d3d11.dll"), "DXVK")
-        _put(mod.WINEBOOT)
-        exe = _put(os.path.join(mod.TD_DIR, "bin", "TouchDesigner.exe"))
+    from td_lib import install
 
-        regs = []
+    def output(free, existing=False):
+        out = io.StringIO()
+        with mock.patch.object(install.shutil, "disk_usage", lambda p: mock.Mock(free=free)), \
+                mock.patch.object(install.os.path, "isdir", lambda p: existing), contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            install._warn_low_disk()
+        return out.getvalue()
 
-        def wine_run(args, timeout=120):
-            if args[1:2] == ["regedit"]:
-                regs.append(_cat(args[2][2:]))
-            return 0, b"", b""
-
-        def launch(*argv):
-            regs.clear()
-            with mock.patch.object(mod, "wine_run", wine_run), \
-                    mock.patch.object(mod, "_detect_logical_dpi", lambda: 144), \
-                    mock.patch.object(mod.os, "execve") as execve, \
-                    mock.patch.object(sys, "argv", ["touchdesigner", *argv]), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                mod.main()
-            return execve.call_args[0][1]
-
-        env = dict(os.environ)
-        env.pop("TD_DPI", None)
-        with mock.patch.dict(os.environ, env, clear=True):
-            cmd = launch()
-            check("first launch copies the packaged prefix",
-                  _cat(os.path.join(mod.WINE_PREFIX, "system.reg")) == "DEFAULT")
-            check("first launch applies the detected DPI",
-                  any('"LogPixels"=dword:00000090' in r for r in regs))
-            check("launches the packaged TouchDesigner", cmd == [mod.WINE, exe])
-            dll = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "d3d11.dll")
-            check("DXVK replaces Wine's d3d11.dll", _cat(dll) == "DXVK")
-            check("the DXVK override is registered",
-                  any('"d3d11"="native"' in r and "DllOverrides" in r for r in regs))
-
-            # The user activates a license, Wine writes its registry
-            lic = os.path.join(mod.LICENSE_DIR, "ins2.dat")
-            _put(lic, "ACTIVATED")
-            _put(os.path.join(mod.WINE_PREFIX, "system.reg"), "USER")
-            user_reg = os.path.join(mod.WINE_PREFIX, "user.reg")
-            reg = '[Software\\\\Wine\\\\DllOverrides] 123\n"d3d11"="builtin"\n'
-            _put(user_reg, reg)
-            launch()
-            check("second launch keeps system.reg",
-                  _cat(os.path.join(mod.WINE_PREFIX, "system.reg")) == "USER")
-            check("second launch keeps user.reg", _cat(user_reg) == reg)
-            check("second launch keeps the license", _cat(lic) == "ACTIVATED")
-            check("second launch leaves DPI and an existing DXVK override alone", regs == [])
-
-            # A package update refreshes C:\windows once, and nothing else
-            crt = os.path.join(mod.WINE_PREFIX, "drive_c", "windows", "system32", "msvcp140.dll")
-            _put(os.path.join(template, "drive_c", "windows", "system32", "msvcp140.dll"), "v1")
-            _put(os.path.join(mod.PREFIX, "VERSION"), "TouchDesigner 2")
-            fonts_key = "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1\n"
-            _put(os.path.join(template, "system.reg"), fonts_key
-                 + '"Verdana (TrueType)"="verdana.ttf"\n"Arial (TrueType)"="arial.ttf"\n'
-                 + '"Gone (TrueType)"="gone.ttf"\n')
-            for font in ("verdana.ttf", "arial.ttf"):
-                _put(os.path.join(template, "drive_c", "windows", "Fonts", font))
-            user_sys = fonts_key + '"Arial (TrueType)"="mine.ttf"\n'
-            _put(os.path.join(mod.WINE_PREFIX, "system.reg"), user_sys)
-            launch()
-            check("only the fonts the prefix lacks are registered",
-                  len(regs) == 1 and '"Verdana (TrueType)"="verdana.ttf"' in regs[0]
-                  and "Arial" not in regs[0] and "Gone" not in regs[0])
-            check("a package update brings its Windows files", _cat(crt) == "v1")
-            check("a package update keeps registry, license and DXVK",
-                  _cat(user_reg) == reg and _cat(lic) == "ACTIVATED" and _cat(dll) == "DXVK")
-            _put(crt, "user")
-            launch()
-            check("the Windows files are refreshed once per package", _cat(crt) == "user")
-
-            # An interrupted first run has no system.reg yet: it starts over,
-            # still without losing a license
-            os.remove(os.path.join(mod.WINE_PREFIX, "system.reg"))
-            launch()
-            check("an incomplete prefix is completed",
-                  os.path.isfile(os.path.join(mod.WINE_PREFIX, "system.reg")))
-            check("completing the prefix keeps the license", _cat(lic) == "ACTIVATED")
-
-            # ── command line ──
-            other = _put(os.path.join(tmp, "other", "TouchDesigner.exe"))
-            toe = _put(os.path.join(tmp, "a.toe"))
-            check("--exe <path> launches that executable",
-                  launch("--exe", other, toe) == [mod.WINE, other, "z:" + os.path.realpath(toe)])
-            check("--exe=<path> works too", launch(f"--exe={other}") == [mod.WINE, other])
-
-            def exit_code(*argv):
-                try:
-                    with contextlib.redirect_stderr(io.StringIO()):
-                        launch(*argv)
-                except SystemExit as e:
-                    return e.code
-                return None
-
-            check("--exe with a missing file is refused", exit_code("--exe", "/nope.exe") == 2)
-            check("--exe without a value is refused", exit_code("--exe") == 2)
-            check("an unknown option is refused", exit_code("--nope") == 2)
-
-            # ── commands ──
-            calls = []
-
-            def fake_execve(exe, argv, env):
-                calls.append((os.path.basename(exe), argv[1:], env))
-                raise SystemExit(0)
-
-            for word in ("doctor", "selftest", "dpi", "pip", "codemeter"):
-                with mock.patch.object(mod.os, "execve", fake_execve), \
-                        mock.patch.object(mod, "ORIG_ENV", {"PATH": "/usr/bin"}), \
-                        contextlib.suppress(SystemExit):
-                    mod.run_command([word, "a b"])
-            check("commands go to td-install",
-                  [c[:2] for c in calls] == [("td-install", [w, "a b"]) for w in ("doctor", "selftest", "dpi", "pip", "codemeter")])
-            check("td-install does not get the launcher's Wine settings",
-                  all(env == {"PATH": "/usr/bin", "TD_PROG": "touchdesigner",
-                              **({"TD_SELFTEST_LAUNCHER": "/usr/bin/touchdesigner"}
-                                 if args[0] == "selftest" else {})}
-                      for _, args, env in calls))
-            check("update and uninstall are left to pacman",
-                  (exit_code("update"), exit_code("uninstall"), exit_code("install")) == (1, 1, 0))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def test_aur_launcher_toe_patching():
-    print("\n── AUR launcher .toe patching (behavioral) ──")
-    import contextlib
-    import io
-    from unittest import mock
-
-    tmp = tempfile.mkdtemp(prefix="td_aur_toe_")
-    try:
-        mod = _load_aur_launcher(tmp, "aur_toe_test")
-        for tool in ("toeexpand.exe", "toecollapse.exe"):
-            _put(os.path.join(mod.TD_DIR, "bin", tool))
-        _put(mod.FIX_FILE, "fix")
-
-        def wine_run(args, timeout=120):
-            target = args[2][2:]
-            if args[1].endswith("toeexpand.exe"):
-                is_fix = target.endswith("fix.tox")
-                patched = is_fix or "PATCHED" in _cat(target)
-                _put(os.path.join(target + ".dir", "project1.n"))
-                if patched:
-                    _put(os.path.join(target + ".dir", "wine_ui_fixes", "a.text"), "v2")
-                _put(target + ".toc", "wine_ui_fixes.n\n" if is_fix else "project1.n\n")
-            else:
-                with open(target, "a") as f:
-                    f.write(" PATCHED")
-            return 0, b"", b""
-
-        a = _put(os.path.join(tmp, "a", "show.toe"), "A")
-        b = _put(os.path.join(tmp, "b", "show.toe"), "B")
-        with mock.patch.object(mod, "wine_run", wine_run), \
-                contextlib.redirect_stdout(io.StringIO()):
-            mod.patch_toe(a)
-            mod.patch_toe(b)
-            check("projects are patched", _cat(a) == "A PATCHED" and _cat(b) == "B PATCHED")
-            mod.patch_toe(a)
-            check("a patched project is not patched twice", _cat(a) == "A PATCHED")
-            check("nothing is left next to the project",
-                  os.listdir(os.path.dirname(a)) == ["show.toe"])
-            check("backups live in the user's data folder",
-                  mod.BACKUP_DIR == os.path.join(
-                      tmp, "home", ".local", "share", "touchdesigner-linux", "backups"))
-            baks = [os.path.join(mod.BACKUP_DIR, f) for f in os.listdir(mod.BACKUP_DIR)]
-            check("same-named projects keep separate backups",
-                  sorted(_cat(p) for p in baks) == ["A", "B"])
-
-            os.utime(baks[0], (0, 0))
-            mod.prune_backups()
-            check("only old backups are pruned",
-                  [os.path.join(mod.BACKUP_DIR, f) for f in os.listdir(mod.BACKUP_DIR)] == baks[1:])
-
-            c = _put(os.path.join(tmp, "c", "show.toe"), "C")
-            mod.BACKUP_DIR = _put(os.path.join(tmp, "not-a-dir"))
-            mod.patch_toe(c)
-            check("no backup, no patch", _cat(c) == "C")
-            check("a refused patch leaves nothing behind",
-                  os.listdir(os.path.dirname(c)) == ["show.toe"])
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def test_aur_pinned_sources():
-    print("\n── AUR pinned sources ──")
-    import re
-
-    from td_lib import wine
-
-    arch = os.path.join(os.path.dirname(__file__), "..", "dist", "arch")
-    out = subprocess.run(
-        ["bash", "-c", 'source "$1"; for i in "${!source[@]}"; do '
-         'echo "${source[$i]} ${sha256sums[$i]}"; done', "_", os.path.join(arch, "PKGBUILD")],
-        capture_output=True, text=True,
-    ).stdout
-    sums = dict(line.rsplit(" ", 1) for line in out.splitlines())
-
-    def entry(url):
-        return next((v for k, v in sums.items() if k.endswith("::" + url)), None)
-
-    check("AUR Soda matches td_lib/wine.py", entry(wine.SODA_URL) == wine.SODA_SHA256)
-    check("AUR DXVK matches td_lib/wine.py", entry(wine.DXVK_URL) == wine.DXVK_SHA256)
-    check("AUR winetricks matches td_lib/wine.py",
-          entry(wine.WINETRICKS_URL) == wine.WINETRICKS_SHA256)
-    srcinfo = _cat(os.path.join(arch, ".SRCINFO"))
-    check(".SRCINFO sources match the PKGBUILD",
-          re.findall(r"^\tsource = (.*)$", srcinfo, re.M) == list(sums))
-    check(".SRCINFO checksums match the PKGBUILD",
-          re.findall(r"^\tsha256sums = (.*)$", srcinfo, re.M) == list(sums.values()))
-    pkgbuild = _cat(os.path.join(arch, "PKGBUILD"))
-    # makepkg has no network in build(): every font must be a verified source
-    font_sums = [v for k, v in sums.items() if "/corefonts/" in k]
-    check("AUR core fonts are sources with a checksum",
-          len(font_sums) == 11 and all(re.fullmatch(r"[0-9a-f]{64}", v) for v in font_sums))
-    check("AUR does not call setup_dxvk.sh (gone from DXVK)", "setup_dxvk.sh" not in pkgbuild)
-    check("AUR ships no world-writable folder", "chmod 777" not in pkgbuild)
+    check("a nearly full disk is announced before the downloads", "5 GB" in output(5e9))
+    check("enough space: no message", output(40e9) == "")
+    check("existing install: no message", output(5e9, existing=True) == "")
 
 
 def test_install_keeps_user_installer():
@@ -2797,6 +2497,14 @@ def test_install_keeps_user_installer():
         _put(dest, "already there")
         run()
         check("an installer that was already there is kept", os.path.isfile(dest))
+        os.remove(dest)
+        exe = os.path.join(tmp, "p", "drive_c", "Program Files", "TouchDesigner 2025.99999", "bin", "TouchDesigner.exe")
+        os.makedirs(os.path.dirname(exe))
+        _put(exe, "x")
+        with mock.patch.object(touchdesigner, "WINE_PREFIX", os.path.join(tmp, "p")), \
+                mock.patch.object(touchdesigner, "download_touchdesigner", side_effect=AssertionError):
+            run()
+        check("running it again does not download an installed version again", not os.path.exists(dest))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -2856,13 +2564,8 @@ def test_ci_tests_the_proposed_code():
     wf = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
     tests = _cat(os.path.join(wf, "tests.yml"))
     check("CI checks out the triggering ref, not a clone of main",
-          "git clone" not in tests and tests.count("actions/checkout@") == 3)
-    bump = _cat(os.path.join(wf, "bump-td.yml"))
-    publish = bump[bump.index("\n  publish:"):]
-    check("a TouchDesigner bump is published only after a real AUR build",
-          "needs: [detect, build]" in publish
-          and "build_aur.sh" in bump[:bump.index("\n  publish:")]
-          and bump.count("aur_push.sh") == publish.count("aur_push.sh") == 1)
+          "git clone" not in tests and tests.count("actions/checkout@") == 6)
+    check("the AUR package is built in CI from the checkout", "build_aur.sh" in tests)
 
 
 def test_install_sh_sync():
@@ -2979,6 +2682,26 @@ def test_self_update():
             and not os.path.exists(os.path.join(cache, "local.txt")),
         )
 
+        # beta branch: switch to it, stay on it, back to main once it is deleted
+        def on():
+            return git("rev-parse", "--abbrev-ref", "HEAD", cwd=cache).stdout.strip()
+
+        git("push", "-q", "origin", "HEAD:beta", cwd=work)
+        os.environ["TD_BRANCH"] = "beta"
+        with quiet:
+            selfupdate.refresh_clone(cache)
+        os.environ.pop("TD_BRANCH")
+        check("self-update: TD_BRANCH switches a clone of main", on() == "beta")
+        with quiet:
+            selfupdate.refresh_clone(cache)
+        check("self-update: stays on the branch afterwards", on() == "beta")
+        git("push", "-q", "origin", ":beta", cwd=work)
+        commit("release.txt", "x")
+        with quiet:
+            selfupdate.refresh_clone(cache)
+        check("self-update: back to main when the branch is deleted",
+              on() == "main" and os.path.isfile(os.path.join(cache, "release.txt")))
+
         # no git at all: nothing happens
         saved_which = selfupdate.shutil.which
         selfupdate.shutil.which = lambda name: None
@@ -3051,6 +2774,7 @@ mkdir -p "$out" && echo x > "$out/$(basename "$exe")"
 """)
     # innoextract: works, unless the installer is called "*badinno*"
     fake("innoextract", f"""echo "innoextract $*" >> {log}
+[ "$1" = --version ] && exit 0
 case "$*" in *badinno*) exit 1;; esac
 d=""; while [ $# -gt 0 ]; do [ "$1" = -d ] && d="$2"; shift; done
 mkdir -p "$d/\\$/app/bin" && echo td > "$d/\\$/app/bin/TouchDesigner.exe"
@@ -3090,6 +2814,14 @@ echo overwritten > "{prefix}/drive_c/ProgramData/Derivative/license.dat"
         check("installer: silent flags and versioned /DIR", "/VERYSILENT" in calls and "/DIR=C:\\Program Files\\TouchDesigner 2025.33500" in calls)
         check("installer: no shortcuts in the real desktop menu", "winemenubuilder.exe=d" in calls and "mscoree=" in calls)
         check("installer: the license survives the Windows installer", open(os.path.join(lic_dir, "license.dat")).read() == "my key")
+
+        check("innoextract that works: no error", td._innoextract_error() == "")
+        good = open(os.path.join(fakebin, "innoextract")).read()
+        fake("innoextract", 'echo "innoextract: error while loading shared libraries: libboost_x.so" >&2; exit 127\n')
+        check("innoextract that cannot start: the reason is shown", "libboost_x.so" in td._innoextract_error())
+        ok, calls = install("TouchDesigner.libs.exe", "2025.33231")
+        check("installer: a broken innoextract falls back to Wine", ok and "wine64 " in calls)
+        fake("innoextract", good.split("\n", 1)[1])
 
         ok, calls = install("TouchDesigner.old.exe", "2025.33230")
         check("installer: an older 7z-wrapped installer is still unpacked", ok and "innoextract" in calls and "wine64" not in calls)
@@ -3171,108 +2903,136 @@ def test_release_notes_script():
     )
 
 
-def test_aur_pkgbuild_installer_formats():
-    print("\n\u2500\u2500 AUR PKGBUILD installer formats (behavioral) \u2500\u2500")
+def test_umu_sandbox_profile():
+    print("\n── Ubuntu: AppArmor profile for umu ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import runner
+
+    tmp = tempfile.mkdtemp(prefix="td_apparmor_")
+    ran = []
+
+    def run(cmd, input=None, **kwargs):
+        ran.append(cmd[1])
+        if cmd[1] == "tee":
+            _put(cmd[2], input)
+        if cmd[1] == "rm":
+            os.remove(cmd[3])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    def called(function, *args):
+        ran.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            function(*args)
+        return list(ran)
+
+    try:
+        umu_dir = os.path.join(tmp, "my {td}", "umu")
+        umu = _put(os.path.join(umu_dir, "umu-run"))
+        sysctl = _put(os.path.join(tmp, "sysctl"), "0\n")
+        with mock.patch.object(runner, "UMU_DIR", umu_dir), \
+             mock.patch.object(runner, "USERNS_RESTRICTION", sysctl), \
+             mock.patch.object(runner, "APPARMOR_DIR", tmp), \
+             mock.patch.object(runner.shutil, "which", lambda name, path=None: parser), \
+             mock.patch.object(runner.subprocess, "run", run):
+            parser = "/usr/sbin/apparmor_parser"
+            check("no profile when the system does not restrict", called(runner.allow_umu_sandbox, umu) == [])
+            _put(sysctl, "1\n")
+            check("no profile for the system's umu-run", called(runner.allow_umu_sandbox, "/usr/bin/umu-run") == [])
+            parser = None
+            check("no profile in a container", called(runner.allow_umu_sandbox, umu) == [])
+            parser = "/usr/sbin/apparmor_parser"
+            check("a restricted system gets one", called(runner.allow_umu_sandbox, umu) == ["tee", "apparmor_parser"])
+            profile = _cat(runner.apparmor_profile_path())
+            check("it is limited to our umu-run, path escaped",
+                  '/my \\{td\\}/umu/umu-run" flags=(unconfined)' in profile and profile.count("userns,") == 1)
+            check("it is written once", called(runner.allow_umu_sandbox, umu) == [])
+            check("a full uninstall removes it",
+                  called(runner.remove_umu_sandbox_profile) == ["apparmor_parser", "rm"]
+                  and not os.path.exists(runner.apparmor_profile_path()))
+            check("nothing to remove, no sudo", called(runner.remove_umu_sandbox_profile) == [])
+            stopped = False
+            with mock.patch.object(runner.subprocess, "run", side_effect=OSError), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    called(runner.allow_umu_sandbox, umu)
+                except SystemExit:
+                    stopped = True
+            check("the install stops when it cannot be added", stopped)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_aur_package():
+    print("\n── AUR package ──")
+    from unittest import mock
+
+    from td_lib import distro
+
     repo = os.path.join(os.path.dirname(__file__), "..")
-    pkgbuild = os.path.abspath(os.path.join(repo, "dist", "arch", "PKGBUILD"))
-    pkgbuild_text = open(pkgbuild).read()
-    # Wine's ntdll.so does not start without libunwind; the AUR package must
-    # pull in the 64-bit and 32-bit versions (found by a real build, #44).
-    check("AUR declares libunwind", "'libunwind'" in pkgbuild_text)
-    check("AUR declares lib32-libunwind", "'lib32-libunwind'" in pkgbuild_text)
+    arch = os.path.join(repo, "dist", "arch")
+    pkgbuild = _cat(os.path.join(arch, "PKGBUILD"))
+    check("AUR: every dependency of the install is a dependency of the package",
+          set(re.findall(r"'([^']+)'", re.search(r"^depends=\((.*?)^\)", pkgbuild, re.S | re.M).group(1)))
+          == {"python", "umu-launcher", *distro.PACMAN_PACKAGES})
+    check("AUR: TouchDesigner and Wine are not in the package",
+          not re.search(r"derivative\.ca|soda|/opt/", pkgbuild))
+    srcinfo = _cat(os.path.join(arch, ".SRCINFO"))
+    out = subprocess.run(
+        ["bash", "-c", 'source "$1"; printf "%s\\n" "${depends[@]}"; echo; printf "%s\\n" "${source[@]}"',
+         "_", os.path.join(arch, "PKGBUILD")], capture_output=True, text=True).stdout
+    depends, source = (part.split("\n") for part in out.strip().split("\n\n"))
+    check("AUR: .SRCINFO matches the PKGBUILD",
+          re.findall(r"^\tdepends = (.*)$", srcinfo, re.M) == depends
+          and re.findall(r"^\tsource = (.*)$", srcinfo, re.M) == source)
+    check("AUR: every local source is in dist/arch",
+          all(os.path.isfile(os.path.join(arch, s)) for s in source if "::" not in s))
 
-    tmp = tempfile.mkdtemp(prefix="td_aur_pkgbuild_")
-    fakebin = os.path.join(tmp, "bin")
-    os.makedirs(fakebin)
+    # With the package's dependencies there, no sudo prompt
+    for missing in (False, True):
+        ran = []
 
-    def fake(name, body):
-        path = os.path.join(fakebin, name)
-        with open(path, "w") as f:
-            f.write("#!/bin/bash\n" + body)
-        os.chmod(path, 0o755)
+        def run(cmd, **kwargs):
+            ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, int(missing and cmd[:2] == ["pacman", "-T"]))
 
-    # 7z: "new" (single-file Inno Setup 7) lists PE sections only; "old" is a
-    # 7z archive around setup.exe.
-    fake("7z", """echo "7z $*" >> "$CALL_LOG"
-out=""
-for a in "$@"; do case "$a" in -o*) out="${a#-o}";; esac; done
-exe=""
-for a in "$@"; do case "$a" in *.exe) exe="$a";; esac; done
-if [ "$1" = l ]; then
-  echo "Path = $exe"
-  case "$exe" in
-    */new/*) echo "Path = .text"; echo "Path = .rsrc/1033/ICON/1";;
-    *) echo "Path = [0]"; echo "Path = setup.exe";;
-  esac
-  exit 0
-fi
-mkdir -p "$out" && echo x > "$out/setup.exe"
-""")
-    fake("innoextract", """echo "innoextract $*" >> "$CALL_LOG"
-case "$*" in *"/bad/"*) exit 1;; esac
-d=""
-while [ $# -gt 0 ]; do [ "$1" = -d ] && d="$2"; shift; done
-mkdir -p "$d/\\$/app/bin" && echo td > "$d/\\$/app/bin/TouchDesigner.exe"
-""")
-    fake("wine64", """echo "wine64 $* OVERRIDES=$WINEDLLOVERRIDES" >> "$CALL_LOG"
-mkdir -p "$WINEPREFIX/drive_c/Program Files/TouchDesigner/bin"
-echo td > "$WINEPREFIX/drive_c/Program Files/TouchDesigner/bin/TouchDesigner.exe"
-""")
+        with mock.patch.object(distro.subprocess, "run", run), \
+             mock.patch.object(distro.shutil, "which", lambda name: None), \
+             mock.patch.object(distro, "_enable_pacman_multilib", lambda: False):
+            distro._install_pacman()
+        check(f"pacman: sudo {'only' if missing else 'not'} used when a package is missing",
+              any(cmd[0] == "sudo" for cmd in ran) == missing)
 
-    script = """set -e
-msg2() { :; }
-error() { echo "ERROR: $*" >&2; }
-source "$PKGBUILD"
-srcdir="$WORK"
-export WINEPREFIX="$PREFIX"
-cd "$WORK"
-_install_touchdesigner
-test -f td/bin/TouchDesigner.exe
-"""
+    # The packaged command, with the installer replaced by a stub
+    tmp = tempfile.mkdtemp(prefix="td_aur_command_")
+    try:
+        stub = _put(os.path.join(tmp, "td-install"), '#!/bin/bash\necho "installer $TD_PROG $*"\n')
+        command = _put(os.path.join(tmp, "touchdesigner"), _cat(os.path.join(arch, "touchdesigner.sh")).replace(
+            "/usr/share/touchdesigner-linux/td-install", stub))
+        os.chmod(stub, 0o755)
+        home = os.path.join(tmp, "home")
+        os.makedirs(home)
 
-    def run_case(kind):
-        work = os.path.join(tmp, kind)
-        prefix = os.path.join(tmp, kind + "-prefix")
-        os.makedirs(work)
-        os.makedirs(prefix)
-        # PKGBUILD pins _td_ver; name the fake installer accordingly.
-        open(os.path.join(work, "TouchDesigner.2025.33550.exe"), "w").close()
-        log = os.path.join(tmp, kind + ".log")
-        env = dict(os.environ, PKGBUILD=pkgbuild, WORK=work, PREFIX=prefix,
-                   CALL_LOG=log, PATH=fakebin + os.pathsep + os.environ["PATH"])
-        result = subprocess.run(
-            ["bash", "-c", script], env=env, capture_output=True, text=True
-        )
-        calls = open(log).read() if os.path.isfile(log) else ""
-        return result, calls, work, prefix
+        def touchdesigner(*args):
+            return subprocess.run(["bash", command, *args], env={**os.environ, "HOME": home},
+                                  capture_output=True, text=True)
 
-    result, calls, work, _ = run_case("old")
-    check("AUR: an older 7z-wrapped installer is unpacked", result.returncode == 0
-          and "innoextract" in calls and "wine64 " not in calls)
-    check("AUR: the old format is extracted with 7z first", "7z x" in calls)
-    check("AUR: the old format lands in td/bin", os.path.isfile(
-        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
-
-    result, calls, work, prefix = run_case("new")
-    check("AUR: a single-file Inno Setup 7 installer is run in Wine",
-          result.returncode == 0 and "wine64 " in calls and "innoextract" not in calls)
-    check("AUR: silent flags for the Inno Setup 7 installer",
-          "/VERYSILENT" in calls and "/SUPPRESSMSGBOXES" in calls)
-    check("AUR: no shortcuts in the real desktop menu",
-          "winemenubuilder.exe=d" in calls)
-    check("AUR: the single-file installer lands in td/bin", os.path.isfile(
-        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
-    check("AUR: no second TouchDesigner copy left in the prefix",
-          not os.path.exists(os.path.join(
-              prefix, "drive_c", "Program Files", "TouchDesigner")))
-
-    result, calls, work, _ = run_case("bad")
-    check("AUR: an innoextract failure falls back to the installer in Wine",
-          result.returncode == 0 and "innoextract" in calls and "wine64 " in calls)
-    check("AUR: the fallback still lands in td/bin", os.path.isfile(
-        os.path.join(work, "td", "bin", "TouchDesigner.exe")))
-
-    shutil.rmtree(tmp, ignore_errors=True)
+        check("AUR command: install goes to the packaged installer",
+              touchdesigner("install", "-v", "2025.1").stdout == "installer touchdesigner install -v 2025.1\n")
+        r = touchdesigner("show.toe")
+        check("AUR command: says how to install TouchDesigner",
+              r.returncode == 1 and "touchdesigner install" in r.stderr and "license" not in r.stderr)
+        os.makedirs(os.path.join(home, ".local/share/touchdesigner-linux/prefix/drive_c"))
+        check("AUR command: an older package's prefix is kept, and it says so",
+              "license and settings are kept" in touchdesigner().stderr)
+        os.chmod(_put(os.path.join(home, ".local/bin/launch-touchdesigner.sh"),
+                      '#!/bin/bash\necho "launcher $*"\n'), 0o755)
+        check("AUR command: the rest goes to the launcher",
+              touchdesigner("a b.toe").stdout == "launcher a b.toe\n")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # =============================================================================
@@ -3309,10 +3069,6 @@ def test_pinned_checksums():
     dl_src = inspect.getsource(utils.download_file)
     check("download_file writes to a .part temp file", ".part" in dl_src)
     check("download_file renames atomically (os.replace)", "os.replace" in dl_src)
-    check(
-        "progress download detects truncation",
-        "downloaded >= total" in inspect.getsource(utils._download_with_progress),
-    )
 
 
 # =============================================================================
@@ -3324,10 +3080,12 @@ def test_download_integrity():
     print("\n\u2500\u2500 Download integrity \u2500\u2500")
     import http.server
     import threading
+    from unittest import mock
 
     from td_lib.utils import download_file
 
     payload = b"x" * 4096
+    long = os.urandom(5500)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
@@ -3348,6 +3106,12 @@ def test_download_integrity():
                 self.send_header("Content-Length", str(len(payload) * 4))
                 self.end_headers()
                 self.wfile.write(payload)
+            elif self.path == "/dropped":  # each connection dies after 1000 bytes
+                first = int(self.headers.get("Range", "bytes=0-")[6:-1])
+                self.send_response(206 if first else 200)
+                self.send_header("Content-Length", str(len(long) - first))
+                self.end_headers()
+                self.wfile.write(long[first:first + 1000])
             else:
                 self.send_error(404)
 
@@ -3365,6 +3129,12 @@ def test_download_integrity():
             os.path.isfile(good) and os.path.getsize(good) == len(payload),
         )
         check("no .part leftover after success", not os.path.exists(good + ".part"))
+
+        cut = os.path.join(tmp, "cut.bin")
+        with mock.patch("time.sleep"):
+            ok3 = download_file(f"{base}/dropped", cut, "cut", show_progress=True, timeout=10)
+        with open(cut, "rb") as f:
+            check("a dropped download goes on from where it stopped", ok3 is True and f.read() == long)
 
         trunc = os.path.join(tmp, "trunc.bin")
         ok2 = download_file(
@@ -3418,13 +3188,8 @@ def test_dpi_module():
         dpi.DPI_PIN_PATH = old_pin
         safe_rm(tmp)
 
-    # Both launchers must honour the pin before auto-detecting.
+    # The launcher must honour the pin before auto-detecting.
     repo = os.path.join(os.path.dirname(__file__), "..")
-    aur = open(os.path.join(repo, "dist", "arch", "touchdesigner-launcher.py")).read()
-    check(
-        "AUR launcher reads the .td_dpi pin",
-        ".td_dpi" in aur and "touchdesigner dpi" in aur,
-    )
     shell = open(os.path.join(repo, "td_lib", "launcher.py")).read()
     check(
         "shell launcher reads the .td_dpi pin",
@@ -3461,8 +3226,58 @@ def test_subprocess_lenient_decode():
 
 
 # =============================================================================
-#  Proton runner (--runner proton11)
+#  Proton runner
 # =============================================================================
+
+
+def test_uninstall_keeps_projects():
+    """A full uninstall moves the projects saved inside the prefix to the home"""
+    print("\n── Uninstall keeps the projects ──")
+    import contextlib
+    import io
+
+    from td_lib import cleanup
+
+    saved, home = cleanup.WINE_PREFIX, os.environ.get("HOME")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.environ["HOME"] = tmp
+            cleanup.WINE_PREFIX = os.path.join(tmp, "prefix")
+            user = os.path.join(cleanup.WINE_PREFIX, "drive_c", "users", "steamuser")
+            outside = os.path.join(tmp, "outside")
+
+            def put(*parts):
+                path = os.path.join(*parts)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write("x")
+
+            put(user, "Desktop", "wine_ui_fixes.tox")
+            put(user, "AppData", "cache.toe")
+            put(outside, "mine.toe")
+            os.symlink(outside, os.path.join(user, "Videos"))
+            os.symlink("steamuser", os.path.join(os.path.dirname(user), "me"))
+            dest = os.path.join(tmp, "TouchDesigner-projects")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ok = cleanup.keep_projects()
+            check("nothing to keep: no folder is made", ok and not os.path.exists(dest))
+
+            put(user, "Desktop", "NewProject.1.TOE")
+            put(user, "Desktop", "media", "clip.mov")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ok = cleanup.keep_projects()
+            check("the project and its media are moved", ok and os.path.isfile(os.path.join(dest, "steamuser", "Desktop", "NewProject.1.TOE"))
+                  and os.path.isfile(os.path.join(dest, "steamuser", "Desktop", "media", "clip.mov")))
+            check("AppData and links are left alone", os.listdir(os.path.join(dest, "steamuser")) == ["Desktop"] and os.path.isfile(os.path.join(outside, "mine.toe")))
+
+            put(user, "Documents", "b.toe")
+            with contextlib.redirect_stdout(io.StringIO()):
+                cleanup.keep_projects()
+            check("an older folder is not overwritten", os.path.isfile(os.path.join(dest + "-2", "steamuser", "Documents", "b.toe")))
+        finally:
+            cleanup.WINE_PREFIX = saved
+            if home is not None:
+                os.environ["HOME"] = home
 
 
 def test_windows_tool_paths():
@@ -3537,6 +3352,7 @@ def test_proton11_runner():
     import contextlib
     import io
     import re
+    from unittest import mock
 
     import td_lib.launcher as launcher
     import td_lib.runner as runner
@@ -3544,11 +3360,13 @@ def test_proton11_runner():
     from td_lib.cli import parse_args
 
     # ── CLI ──
-    check("--runner is unset by default (install asks or falls back to soda)", parse_args([]).runner is None)
+    check("--runner is unset by default", parse_args([]).runner is None)
     check(
         "--runner proton11 accepted",
         parse_args(["--runner", "proton11"]).runner == "proton11",
     )
+    check("--runner proton and proton11 are the same runner",
+          runner.RUNNER_NAMES["proton"] == runner.RUNNER_NAMES[parse_args(["--runner", "proton11"]).runner] == "proton11")
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             parse_args(["--runner", "wine7"])
@@ -3567,8 +3385,8 @@ def test_proton11_runner():
 
     # ── Pinned artifacts ──
     hexre = re.compile(r"^[0-9a-f]{64}$")
-    check("Proton runner sha256 is pinned", bool(hexre.match(runner.PROTON11_SHA256)))
-    check("patched nvcuda sha256 is pinned", bool(hexre.match(runner.NVCUDA_PATCHED_SHA256)))
+    check("Proton runner sha256 is pinned", bool(hexre.match(runner.PROTON_SHA256)))
+    check("umu-launcher sha256 is pinned", bool(hexre.match(runner.UMU_SHA256)))
     check(
         "every supported GPU architecture has a pinned SDK sha256",
         all(
@@ -3576,7 +3394,7 @@ def test_proton11_runner():
             for a in set(runner._COMPUTE_CAP_TO_ARCH.values())
         ),
     )
-    check("Proton runner comes from KitsuneDev's release", "KitsuneDev/daw-proton-ge" in runner.PROTON11_URL)
+    check("Proton runner comes from touchdesigner-proton", "ismail-bahloul/touchdesigner-proton" in runner.PROTON_URL)
 
     # ── verify_checksum streams (runner / SDK archives are hundreds of MB) ──
     from td_lib.utils import verify_checksum
@@ -3591,7 +3409,9 @@ def test_proton11_runner():
         launcher.LAUNCHER_PATH,
         launcher.TD_COMMAND,
         runner.TD_BASE_DIR,
+        runner.UMU_DIR,
     )
+    runner.UMU_DIR = os.path.join(tmp, "umu")
     runner.TD_BASE_DIR = tmp  # downloads and markers must never touch the real ~/.local/share
     try:
         big = os.path.join(tmp, "big.bin")
@@ -3602,31 +3422,14 @@ def test_proton11_runner():
         check("verify_checksum accepts a multi-chunk file", verify_checksum(big, digest))
         check("verify_checksum rejects a wrong hash", not verify_checksum(big, "0" * 64))
 
-        # ── Interactive runner choice ──
-        import builtins
-        import io
-        import contextlib
-
-        from td_lib import wine as _wine
-
-        def _ask(answers, requested=None, interactive=True):
-            it = iter(answers)
-            real = builtins.input
-            real_prefix = _wine.WINE_PREFIX
-            _wine.WINE_PREFIX = os.path.join(tmp, "no-prefix")  # never the user's real one
-            builtins.input = lambda *_: next(it)
-            try:
-                with contextlib.redirect_stdout(io.StringIO()):
-                    return runner.choose_runner(requested, interactive)
-            finally:
-                builtins.input = real
-                _wine.WINE_PREFIX = real_prefix
-
-        check("choose_runner: explicit --runner wins", _ask([], "proton11") == "proton11")
-        check("choose_runner: non-interactive gives soda", _ask([], None, False) == "soda")
-        check("choose_runner: Enter picks soda", _ask([""]) == "soda")
-        check("choose_runner: 2 picks proton11", _ask(["2"]) == "proton11")
-        check("choose_runner: invalid answer asks again", _ask(["x", "2"]) == "proton11")
+        # ── Which runner a new install gets ──
+        wine.WINE_PREFIX = os.path.join(tmp, "no-prefix")
+        check("new install: Proton", runner.choose_runner(None) == "proton11")
+        check("new install: --runner soda wins", runner.choose_runner("soda") == "soda")
+        line = next(l for l in runner._RELAY_WINE64.splitlines() if "/run/host/" in l)
+        r = subprocess.run(["bash", "-c", line.replace("/run/host/", tmp + "/") + "; pwd"],
+                           cwd=tempfile.mkdtemp(dir=tmp), env={**os.environ, "HOME": "/"}, capture_output=True, text=True)
+        check("relay leaves distrobox's /run/host folders", r.stdout == "/\n")
 
         # ── Runner kind marker ──
         runner.RUNNER_MARKER = os.path.join(tmp, ".runner")
@@ -3653,6 +3456,7 @@ def test_proton11_runner():
         os.remove(runner.RUNNER_MARKER)
         check("existing soda prefix: proton11 refused", switch_refused("proton11"))
         check("existing soda prefix: soda allowed", not switch_refused("soda"))
+        check("existing soda prefix stays on soda", runner.choose_runner(None) == "soda")
         runner.set_runner_kind("proton11")
         check("existing proton11 prefix: soda refused", switch_refused("soda"))
         check("existing proton11 prefix: proton11 allowed", not switch_refused("proton11"))
@@ -3752,7 +3556,9 @@ def test_proton11_runner():
             content = f.read()
         check("launcher stays valid bash", subprocess.run(["bash", "-n", launcher.LAUNCHER_PATH]).returncode == 0)
         check("launcher reads the runner kind marker", 'RUNNER_KIND="soda"' in content and "/.runner" in content)
-        check("launcher requires umu-run on the proton11 runner", "command -v umu-run" in content and '"$RUNNER_KIND" = "proton11"' in content)
+        check("launcher requires umu-run on the Proton runner", "command -v umu-run" in content and '"$RUNNER_KIND" = "proton11"' in content)
+        check("launcher looks for umu-run after adding the portable one",
+              content.index("proton11.env\" ] && .") < content.index("command -v umu-run"))
         check("launcher sources the Proton environment files", "proton11.env" in content and "proton11.user.env" in content)
 
         guard = next(l for l in content.splitlines() if l.startswith("if command -v nvidia-smi"))
@@ -3773,284 +3579,235 @@ def test_proton11_runner():
             ".newproject_fix_stamp" in content and '"$RUNNER_KIND" != "proton11"' in content,
         )
 
-        # ── patched nvcuda ──
-        nv_dir = os.path.join(wine.RUNNER_DIR, os.path.dirname(runner._NVCUDA_REL))
-        nv_dest = os.path.join(wine.RUNNER_DIR, runner._NVCUDA_REL)
-        os.makedirs(nv_dir)
-        with open(nv_dest, "wb") as f:
-            f.write(b"original nvcuda")
-        patched_src = os.path.join(tmp, "patched.so")
-        with open(patched_src, "wb") as f:
-            f.write(b"patched nvcuda")
-        with open(patched_src, "rb") as f:
-            patched_sha = hashlib.sha256(f.read()).hexdigest()
+        # ── Proton build: install, upgrade, failures ──
+        import tarfile
 
-        saved_dl, saved_sha = runner.download_file, runner.NVCUDA_PATCHED_SHA256
-        calls = []
+        src = os.path.join(tmp, "src", "TD-Proton-test")
+        os.makedirs(src)
+        for name, text in (("proton", "new"), ("version", f"123 {runner.PROTON_NAME}\n")):
+            with open(os.path.join(src, name), "w") as f:
+                f.write(text)
+        good, broken = os.path.join(tmp, "good.tar.gz"), os.path.join(tmp, "broken.tar.gz")
+        with tarfile.open(good, "w:gz") as tar:
+            tar.add(src, "TD-Proton-test")
+        with open(broken, "wb") as f:
+            f.write(open(good, "rb").read()[:60])
+        umu_src = os.path.join(tmp, "src", "umu-run")
+        with open(umu_src, "w") as f:
+            f.write("#!/bin/bash\necho PORTABLE:$*\n")
+        umu_tar = os.path.join(tmp, "umu-src.tar")
+        with tarfile.open(umu_tar, "w") as tar:
+            tar.add(umu_src, "umu/umu-run")
 
-        def fake_download(url, dest, *a, **kw):
-            calls.append(url)
-            shutil.copy2(patched_src, dest)
-            return True
+        def sha(path):
+            with open(path, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
 
-        try:
-            runner.download_file = fake_download
-            runner.NVCUDA_PATCHED_SHA256 = patched_sha
-            with contextlib.redirect_stdout(io.StringIO()):
-                ok = runner.install_patched_nvcuda()
-            with open(nv_dest, "rb") as f:
-                replaced = f.read() == b"patched nvcuda"
-            with open(nv_dest + ".orig", "rb") as f:
-                kept = f.read() == b"original nvcuda"
-            check("patched nvcuda replaces the bundled one", ok and replaced)
-            check("original nvcuda is kept as .orig", kept)
-            check("patched nvcuda is executable", os.access(nv_dest, os.X_OK))
+        def old_runner():
+            shutil.rmtree(wine.RUNNER_DIR, ignore_errors=True)
+            os.makedirs(wine.RUNNER_DIR)
+            for name, text in (("proton", "old"), ("version", "1 DAW-GE-Proton11-6c\n")):
+                with open(os.path.join(wine.RUNNER_DIR, name), "w") as f:
+                    f.write(text)
 
-            calls.clear()
-            with contextlib.redirect_stdout(io.StringIO()):
-                ok = runner.install_patched_nvcuda()
-            check("patched nvcuda already in place: no re-download", ok and not calls)
-
-            with open(nv_dest, "wb") as f:
-                f.write(b"original nvcuda")
-            runner.NVCUDA_PATCHED_SHA256 = "0" * 64
+        def quiet(func):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_nvcuda()
-            with open(nv_dest, "rb") as f:
-                untouched = f.read() == b"original nvcuda"
-            check("nvcuda with a wrong checksum is not installed", not ok and untouched)
+                try:
+                    return func()
+                except SystemExit:
+                    return "exit"
 
-            # ── Video Effects SDK: never download without a pinned checksum ──
-            calls.clear()
-            saved_vfx, saved_cap, saved_which = runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which
-            try:
-                shutil.rmtree(os.path.join(wine.WINE_PREFIX, "drive_c", "Program Files"))
-                runner.VFX_SHA256 = {**saved_vfx, "ampere": ""}
-                runner.nvidia_compute_cap = lambda: "8.6"
-                runner.shutil.which = lambda name: "/usr/bin/7z"
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                    ok = runner.install_nvidia_vfx_sdk()
-                check("SDK without a pinned checksum is refused, nothing downloaded", not ok and not calls)
-            finally:
-                runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which = (
-                    saved_vfx,
-                    saved_cap,
-                    saved_which,
-                )
-        finally:
-            runner.download_file, runner.NVCUDA_PATCHED_SHA256 = saved_dl, saved_sha
+        served = {}
+        downloads = []
 
-        # ── patched nvenc: NvEncGetInputFormats fix, same single-file mechanism as nvcuda ──
-        nve_dest = os.path.join(wine.RUNNER_DIR, runner._NVENC_REL)
-        os.makedirs(os.path.dirname(nve_dest), exist_ok=True)
-        nve_new, nve_src = b"fixed nvenc", os.path.join(tmp, "nvenc-new.so")
-        with open(nve_src, "wb") as f:
-            f.write(nve_new)
-        saved_nve = (runner.download_file, runner.NVENC_PATCHED_SHA256)
-        quiet_nve = contextlib.redirect_stdout(io.StringIO())
-
-        def nve_stock():
-            if os.path.exists(nve_dest):
-                os.chmod(nve_dest, 0o755)
-            for stale in (nve_dest, nve_dest + ".orig"):
-                if os.path.exists(stale):
-                    os.remove(stale)
-            with open(nve_dest, "wb") as f:
-                f.write(b"stock nvenc")
-
-        try:
-            runner.download_file = lambda url, dest, *a, **k: shutil.copy2(nve_src, dest) and True
-            runner.NVENC_PATCHED_SHA256 = hashlib.sha256(nve_new).hexdigest()
-            nve_stock()
-            with quiet_nve:
-                ok = runner.install_patched_nvenc()
-            check("patched nvenc replaces the bundled one", ok and open(nve_dest, "rb").read() == nve_new)
-            check("stock nvenc is kept as .orig", open(nve_dest + ".orig", "rb").read() == b"stock nvenc")
-            nve_stock()
-            runner.NVENC_PATCHED_SHA256 = "0" * 64
-            with quiet_nve, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_nvenc()
-            check("nvenc with a wrong checksum is not installed", not ok and open(nve_dest, "rb").read() == b"stock nvenc")
-        finally:
-            runner.download_file, runner.NVENC_PATCHED_SHA256 = saved_nve
-        check("nvenc sha256 is pinned", bool(hexre.match(runner.NVENC_PATCHED_SHA256)))
-
-        # ── patched qcap: webcam release fix, a PE dll + unix library pair ──
-        import io
-        import tarfile as _tarfile
-
-        qcap_dir = {
-            "qcap.dll": os.path.join(wine.RUNNER_DIR, "files", "lib", "wine", "x86_64-windows", "qcap.dll"),
-            "qcap.so": os.path.join(wine.RUNNER_DIR, "files", "lib", "wine", "x86_64-unix", "qcap.so"),
-        }
-        for dest in qcap_dir.values():
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-
-        def write_stock():
-            for dest in qcap_dir.values():
-                for stale in (dest, dest + ".orig"):  # every scenario starts from a fresh stock install
-                    if os.path.exists(stale):
-                        os.chmod(stale, 0o755)
-                        os.remove(stale)
-                with open(dest, "wb") as f:
-                    f.write(b"stock " + os.path.basename(dest).encode())
-                os.chmod(dest, 0o555)  # Proton ships them read-only
-
-        new_bytes = {"qcap.dll": b"patched dll", "qcap.so": b"patched so"}
-        sha = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
-        archive = os.path.join(tmp, "qcap-test.tar.gz")
-
-        def make_archive(contents):
-            with _tarfile.open(archive, "w:gz") as tar:
-                for name, data in contents.items():
-                    info = _tarfile.TarInfo(name)
-                    info.size = len(data)
-                    tar.addfile(info, io.BytesIO(data))
-            with open(archive, "rb") as f:
-                return sha(f.read())
-
-        saved_q = (runner.download_file, runner._QCAP_FILES, runner.QCAP_PATCHED_SHA256, os.replace)
-        dl_calls = []
-
-        def qcap_download(url, dest, *a, **kw):
-            dl_calls.append(url)
-            shutil.copy2(archive, dest)
+        def serve(url, dest, *a, **k):
+            downloads.append(url)
+            if url not in served:
+                return False
+            shutil.copy2(served[url], dest)
             return True
 
+        saved_dl = (runner.download_file, runner.PROTON_SHA256, runner.UMU_SHA256, runner.prefix_in_use, runner.find_umu)
         try:
-            runner.download_file = qcap_download
-            runner._QCAP_FILES = tuple(
-                (n, os.path.relpath(qcap_dir[n], wine.RUNNER_DIR), sha(new_bytes[n])) for n in ("qcap.dll", "qcap.so")
-            )
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = make_archive(new_bytes)
-            quiet = contextlib.redirect_stdout(io.StringIO())
-            with quiet:
-                ok = runner.install_patched_qcap()
-            got = {n: open(d, "rb").read() for n, d in qcap_dir.items()}
-            check("patched qcap: both files replaced", ok and got == new_bytes)
-            check(
-                "patched qcap: stock files kept as .orig",
-                all(open(d + ".orig", "rb").read() == b"stock " + os.path.basename(d).encode() for d in qcap_dir.values()),
-            )
-            check("patched qcap: files are executable", all(os.access(d, os.X_OK) for d in qcap_dir.values()))
-            check("patched qcap: no staging leftovers", not any(f.endswith(".new") for d in qcap_dir.values() for f in os.listdir(os.path.dirname(d))))
+            runner.download_file = serve
+            pinned_zst, runner.PROTON_ZST_SHA256 = runner.PROTON_ZST_SHA256, ""
+            old_runner()
+            check("font fix still needed with the old Proton build", runner.needs_font_fix())
+            check("Proton upgrade: failed download keeps the old build",
+                  quiet(runner.install_proton_build) is False and runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            served[runner.PROTON_URL] = good
+            check("Proton upgrade: wrong checksum keeps the old build",
+                  quiet(runner.install_proton_build) is False and runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            served[runner.PROTON_URL], runner.PROTON_SHA256 = broken, sha(broken)
+            check("Proton upgrade: broken archive keeps the old build",
+                  quiet(runner.install_proton_build) is False and runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            served[runner.PROTON_URL], runner.PROTON_SHA256 = good, sha(good)
 
-            dl_calls.clear()
-            with quiet:
-                ok = runner.install_patched_qcap()
-            check("patched qcap already in place: no re-download", ok and not dl_calls)
-
-            # wrong archive checksum -> nothing is touched
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = "0" * 64
-            with quiet, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_qcap()
-            check("patched qcap: wrong archive checksum is refused", not ok and open(qcap_dir["qcap.so"], "rb").read() == b"stock qcap.so")
-
-            # archive that does not contain what the code pinned -> refused
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = make_archive({"qcap.dll": b"something else", "qcap.so": new_bytes["qcap.so"]})
-            with quiet, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_qcap()
-            check(
-                "patched qcap: a member that does not match its pinned checksum is refused",
-                not ok and open(qcap_dir["qcap.dll"], "rb").read() == b"stock qcap.dll",
-            )
-
-            # second replacement fails -> the first one is rolled back (never a mismatched pair)
-            write_stock()
-            runner.QCAP_PATCHED_SHA256 = make_archive(new_bytes)
-            real_replace, count = os.replace, []
-
-            def flaky_replace(src, dst):
-                count.append(dst)
-                if len(count) == 2:
-                    raise OSError("disk full")
-                return real_replace(src, dst)
-
-            os.replace = flaky_replace
+            runner.find_umu = lambda: "/usr/bin/umu-run"
+            runner.prefix_in_use = lambda: True
+            quiet(runner.update_proton_runner)
+            check("update while TouchDesigner runs: the build is not replaced", runner.installed_proton_version() == "DAW-GE-Proton11-6c")
+            runner.prefix_in_use = lambda: False
+            quiet(runner.update_proton_runner)
+            check("update moves DAW-GE-Proton to touchdesigner-proton",
+                  runner.installed_proton_version() == runner.PROTON_NAME and os.access(os.path.join(bin_dir, "wine64"), os.X_OK))
+            check("no font fix with touchdesigner-proton", not runner.needs_font_fix())
+            line = next(l for l in content.splitlines() if "NO_PATCH=1" in l and "TD-Proton" in l)
+            for name, expected in ((runner.PROTON_NAME, "1"), ("DAW-GE-Proton11-6c", "")):
+                with open(os.path.join(wine.RUNNER_DIR, "version"), "w") as f:
+                    f.write(f"1 {name}\n")
+                r = subprocess.run(["bash", "-c", f'NO_PATCH=""; {line}; echo "$NO_PATCH"'], capture_output=True, text=True,
+                                   env={**base_env, "RUNNER_DIR": wine.RUNNER_DIR})
+                check(f"launcher: {name} {'opens projects untouched' if expected else 'still gets the font fix'}", r.stdout.strip() == expected)
+            with open(os.path.join(wine.RUNNER_DIR, "version"), "w") as f:
+                f.write(f"1 {runner.PROTON_NAME}\n")
+            check("Proton install leaves nothing behind",
+                  not any(n.endswith((".new", ".old")) or ".tar." in n and n.startswith("TD-") for n in os.listdir(tmp)))
+            zst = os.path.join(tmp, "good.tar.zst")
             try:
-                with quiet, contextlib.redirect_stderr(io.StringIO()):
-                    ok = runner.install_patched_qcap()
+                runner.PROTON_ZST_SHA256 = "0" * 64
+                with mock.patch.object(runner.shutil, "which", lambda name, **k: None):
+                    old_runner()
+                    downloads.clear()
+                    check("Proton without zstd: the .tar.gz is used",
+                          quiet(runner.install_proton_build) is True and downloads == [runner.PROTON_URL])
+                if shutil.which("zstd"):
+                    subprocess.run(["zstd", "-q", "-o", zst], stdin=subprocess.Popen(["zcat", good], stdout=subprocess.PIPE).stdout, check=True)
+                    runner.PROTON_ZST_SHA256 = sha(zst)
+                    served[runner.PROTON_URL[:-3] + ".zst"] = zst
+                    old_runner()
+                    downloads.clear()
+                    check("Proton with zstd: the smaller archive is used",
+                          quiet(runner.install_proton_build) is True and downloads == [runner.PROTON_URL[:-3] + ".zst"])
             finally:
-                os.replace = real_replace
-            check(
-                "patched qcap: a failure half way restores the stock pair",
-                not ok and all(open(d, "rb").read() == b"stock " + os.path.basename(d).encode() for d in qcap_dir.values()),
-            )
+                runner.PROTON_ZST_SHA256 = pinned_zst
+                runner.write_relay_scripts()
+            downloads.clear()
+            check("Proton already installed: no download", quiet(runner.install_proton_build) is True and not downloads)
 
-            # a build without qcap is left alone
-            for d in qcap_dir.values():
-                os.chmod(d, 0o755)
-                os.remove(d)
-            with quiet, contextlib.redirect_stderr(io.StringIO()):
-                ok = runner.install_patched_qcap()
-            check("patched qcap: a runner without qcap is skipped", not ok)
+            # Portable umu-launcher
+            runner.find_umu = saved_dl[4]
+            real_path = os.environ["PATH"]
+            os.environ["PATH"] = os.path.join(tmp, "empty")
+            try:
+                served[runner.UMU_URL] = umu_tar
+                check("umu-launcher: wrong checksum is refused", quiet(runner.ensure_umu) == "exit" and runner.find_umu() is None)
+                runner.UMU_SHA256 = sha(umu_tar)
+                want = os.path.join(runner.UMU_DIR, "umu-run")
+                check("umu-launcher is installed when missing", quiet(runner.ensure_umu) == want == runner.find_umu())
+                downloads.clear()
+                check("umu-launcher already there: no download", quiet(runner.ensure_umu) == want and not downloads)
+            finally:
+                os.environ["PATH"] = real_path
+            os.rename(os.path.join(fakebin, "umu-run"), os.path.join(fakebin, "umu-run.off"))
+            tools = os.path.join(tmp, "tools")  # a PATH without the system's umu-run
+            os.makedirs(tools)
+            for t in ("bash", "dirname", "grep"):
+                os.symlink(shutil.which(t), os.path.join(tools, t))
+            check("relay uses the portable umu-run when the system has none",
+                  "PORTABLE:cmd /c exit" in relay("wine64", ["cmd", "/c", "exit"], {"PATH": tools}).stdout)
+            os.rename(os.path.join(fakebin, "umu-run.off"), os.path.join(fakebin, "umu-run"))
+            check("relay prefers the system's umu-run", "ARGS:x" in relay("wine64", ["x"]).stdout)
         finally:
-            runner.download_file, runner._QCAP_FILES, runner.QCAP_PATCHED_SHA256, os.replace = saved_q
+            runner.download_file, runner.PROTON_SHA256, runner.UMU_SHA256, runner.prefix_in_use, runner.find_umu = saved_dl
 
-        check("qcap archive sha256 is pinned", bool(hexre.match(runner.QCAP_PATCHED_SHA256)))
-        check("qcap file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._QCAP_FILES))
+        # ── Fonts: a failed download must not stop the install ──
+        os.makedirs(os.path.join(wine.RUNNER_DIR, "protonfixes"), exist_ok=True)
+        with open(os.path.join(wine.RUNNER_DIR, "protonfixes", "winetricks"), "w") as f:
+            f.write('w_download_to PowerPointViewer "http://x/PowerPointViewer.exe" ' + "0" * 64 + "\n")
+        log = os.path.join(wine.WINE_PREFIX, "winetricks.log")
 
-        # ── patched keyed mutex set (D3D11 / Vulkan sharing): DXVK, dxvk-nvapi and two Wine libraries ──
-        km_dests = {m: os.path.join(wine.RUNNER_DIR, rel) for m, rel, _ in runner._KEYEDMUTEX_FILES}
-        km_new = {m: b"patched " + m.encode() for m in km_dests}
-        for dest in km_dests.values():
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            for stale in (dest, dest + ".orig"):
-                if os.path.exists(stale):
-                    os.chmod(stale, 0o755)
-                    os.remove(stale)
-            with open(dest, "wb") as f:
-                f.write(b"stock " + os.path.basename(dest).encode())
-            os.chmod(dest, 0o555)
-        saved_km = (runner.download_file, runner._KEYEDMUTEX_FILES, runner.KEYEDMUTEX_PATCHED_SHA256)
+        def font_install(dead):
+            calls = []
+            if os.path.exists(log):
+                os.remove(log)
+
+            def fake_relay(args, timeout):
+                calls.append(args[2:])
+                for v in args[2:]:
+                    if v in dead:
+                        return subprocess.CompletedProcess(args, 1, "", "404")
+                    with open(log, "a") as f:
+                        f.write(v + "\n")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            real = runner._relay, runner._fetch_in_parts
+            runner._relay, runner._fetch_in_parts = fake_relay, lambda *a, **k: False
+            try:
+                r = quiet(runner.install_core_fonts)
+                if r != "exit":
+                    r = quiet(lambda: runner.install_office_fonts(runner.prefetch_office_fonts()))
+                return r, calls, runner._installed_verbs()
+            finally:
+                runner._relay, runner._fetch_in_parts = real
+
+        rest = {"eufonts", *runner.OFFICE_FONTS}
+        r, calls, done = font_install(())
+        check("fonts: one call per source", r is None and len(calls) == 3 and done == {"corefonts"} | rest)
+        r, calls, done = font_install(("eufonts",))
+        check("fonts: a dead server only costs its own fonts", r is None and done == {"corefonts"} | rest - {"eufonts"})
+        r, calls, done = font_install(rest)
+        check("fonts: only corefonts is required", r is None and done == {"corefonts"})
+        check("fonts: without corefonts the install stops", font_install(("corefonts",))[0] == "exit")
+
+        # The Office fonts are downloaded in parts, from a server that drops connections
+        payload = os.urandom(300_001)
+        digest = hashlib.sha256(payload).hexdigest()
+        dropped = set()
+
+        class Ranges(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/whole":
+                    self.send_response(200)
+                    self.end_headers()
+                    return
+                first, last = map(int, self.headers["Range"][6:].split("-"))
+                body = payload[first:last + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(payload)}")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if len(body) > 1 and last not in dropped:
+                    dropped.add(last)
+                    body = body[:1000]
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ranges)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            runner.download_file = qcap_download
-            runner._KEYEDMUTEX_FILES = tuple((m, rel, sha(km_new[m])) for m, rel, _ in saved_km[1])
-            runner.KEYEDMUTEX_PATCHED_SHA256 = make_archive(km_new)
-            with contextlib.redirect_stdout(io.StringIO()):
-                ok = runner.install_patched_keyedmutex()
-            check(
-                "patched keyed mutex set: all five files replaced",
-                ok and all(open(d, "rb").read() == km_new[m] for m, d in km_dests.items()),
-            )
-            check(
-                "patched keyed mutex set: stock files kept as .orig",
-                all(open(d + ".orig", "rb").read() == b"stock " + os.path.basename(d).encode() for d in km_dests.values()),
-            )
+            url, dest = f"http://127.0.0.1:{server.server_port}/file", os.path.join(tmp, "parts", "f.exe")
+            check("fonts: a wrong checksum leaves no file", not runner._fetch_in_parts(url, dest, "0" * 64) and not os.path.exists(dest))
+            dropped.clear()
+            ok = runner._fetch_in_parts(url, dest, digest)
+            with open(dest, "rb") as f:
+                check("fonts: the parts are resumed and put together", ok and f.read() == payload and len(dropped) == 8)
+            check("fonts: a server without ranges is left to winetricks", not runner._fetch_in_parts(url[:-4] + "whole", dest + "2", digest))
         finally:
-            runner.download_file, runner._KEYEDMUTEX_FILES, runner.KEYEDMUTEX_PATCHED_SHA256 = saved_km
-        check(
-            "keyed mutex set targets DXVK, NVAPI and the Wine unix libraries",
-            sorted(os.path.relpath(os.path.dirname(rel), os.path.join("files", "lib", "wine")) for _, rel, _ in runner._KEYEDMUTEX_FILES)
-            == ["dxvk/x86_64-windows", "dxvk/x86_64-windows", "nvapi/x86_64-windows", "x86_64-unix", "x86_64-unix"],
-        )
-        check("keyed mutex archive sha256 is pinned", bool(hexre.match(runner.KEYEDMUTEX_PATCHED_SHA256)))
-        check("keyed mutex file sha256s are pinned", all(hexre.match(sha_) for _, _, sha_ in runner._KEYEDMUTEX_FILES))
-        import inspect
+            server.shutdown()
 
-        km_install = inspect.getsource(runner.download_proton11_runner)
-        check("keyed mutex set is installed with the runner, on every GPU", "install_patched_keyedmutex()" in km_install)
-        steps = ("write_relay_scripts", "install_patched_qcap", "install_patched_keyedmutex",
-                 "install_patched_nvcuda", "install_patched_nvenc", "nvidia_driver_works")
-        saved_steps = {s: getattr(runner, s) for s in steps}
+        # A running TouchDesigner is recognised by its command line and prefix
+        for prefix, expected in ((wine.WINE_PREFIX, True), (os.path.join(tmp, "other"), False)):
+            proc = subprocess.Popen(["bash", "-c", "read", "C:\\TouchDesigner.exe"], stdin=subprocess.PIPE,
+                                    env={**base_env, "WINEPREFIX": prefix})
+            try:
+                check(f"prefix_in_use: {'this' if expected else 'another'} prefix", runner.prefix_in_use() is expected)
+            finally:
+                proc.communicate(b"\n")
+
+        # The Video Effects SDK is never downloaded without a checksum
+        saved_vfx = (runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which, runner.download_file)
         try:
-            for gpu in (False, True):
-                calls: list[str] = []
-                for s in steps[:-1]:
-                    setattr(runner, s, lambda s=s: calls.append(s))
-                runner.nvidia_driver_works = lambda gpu=gpu: gpu
-                with contextlib.redirect_stdout(io.StringIO()):
-                    runner.update_proton_runner()
-                name = "NVIDIA" if gpu else "no NVIDIA"
-                check(f"--update installs the keyed mutex set ({name})", calls.count("install_patched_keyedmutex") == 1)
-                check(f"--update installs nvcuda / nvenc only with NVIDIA ({name})",
-                      ("install_patched_nvcuda" in calls, "install_patched_nvenc" in calls) == (gpu, gpu))
+            runner.VFX_SHA256 = {**saved_vfx[0], "ampere": ""}
+            runner.nvidia_compute_cap = lambda: "8.6"
+            runner.shutil.which = lambda name, **k: "/usr/bin/7z"
+            downloads.clear()
+            runner.download_file = serve
+            check("Video Effects SDK without a pinned checksum is refused", quiet(runner.install_nvidia_vfx_sdk) is False and not downloads)
         finally:
-            for s, f in saved_steps.items():
-                setattr(runner, s, f)
+            runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which, runner.download_file = saved_vfx
 
         # ── nvidia_driver_works(): the exit code alone proves nothing ──
         saved_path = os.environ["PATH"]
@@ -4069,16 +3826,16 @@ def test_proton11_runner():
         runner.set_runner_kind("soda")
         check("describe_runner is empty on soda", runner.describe_runner() == "")
         runner.set_runner_kind("proton11")
-        check("describe_runner names the Proton build", runner.PROTON11_NAME in runner.describe_runner())
+        check("describe_runner names the Proton build", runner.PROTON_NAME in runner.describe_runner())
 
         env = dict(base_env)
         env["TD_BASE_DIR"] = os.path.join(tmp, "dry-run-base")
         r = subprocess.run(
             [sys.executable, "-I", os.path.join(os.path.dirname(__file__), "..", "td-install"),
-             "--install", "--dry-run", "--headless", "--runner", "proton11"],
+             "--install", "--dry-run", "--headless"],
             capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
         )
-        check("td-install --runner proton11 --dry-run exits cleanly", r.returncode == 0)
+        check("dry run of a new install: exits cleanly, on Proton", r.returncode == 0 and runner.PROTON_NAME in r.stderr)
     finally:
         (
             runner.RUNNER_MARKER,
@@ -4088,6 +3845,7 @@ def test_proton11_runner():
             launcher.LAUNCHER_PATH,
             launcher.TD_COMMAND,
             runner.TD_BASE_DIR,
+            runner.UMU_DIR,
         ) = saved
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -4101,6 +3859,7 @@ def main():
 
     test_imports()
     test_cli_args()
+    test_container_x11_cookies()
     test_container_cli_args()
     test_bare_action_translation()
     test_uninstall_never_installs()
@@ -4134,6 +3893,7 @@ def main():
     test_desktop_icons_optional_tool()
     test_headless_auto_detect()
     test_launcher_script()
+    test_commands_remember_base_dir()
     test_launcher_container_shim()
     test_touchdesigner_command()
     test_installer_command()
@@ -4150,20 +3910,18 @@ def main():
     test_pacman_multilib_config()
     test_version_picker_installed_marking()
     test_progress_bar_format()
-    test_aur_launcher_parity()
-    test_aur_launcher_license_preservation()
-    test_aur_launcher_keeps_user_prefix()
-    test_aur_launcher_toe_patching()
-    test_aur_pinned_sources()
+    test_disk_space_warning()
     test_install_keeps_user_installer()
     test_uninstall_one_version()
+    test_uninstall_keeps_projects()
     test_ci_tests_the_proposed_code()
     test_install_sh_sync()
     test_self_update()
     test_td_installer_formats()
     test_release_version_consistency()
     test_release_notes_script()
-    test_aur_pkgbuild_installer_formats()
+    test_aur_package()
+    test_umu_sandbox_profile()
     test_proton11_runner()
     test_windows_tool_paths()
     test_pip_picks_newest_td()

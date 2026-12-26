@@ -122,13 +122,72 @@ def _warn_license_loss() -> None:
     info("You will need to re-enter your license key after reinstalling.")
 
 
+def _has_projects(folder: str) -> bool:
+    return any(
+        name.lower().endswith((".toe", ".tox")) and name != "wine_ui_fixes.tox"  # that one is ours
+        for _root, _dirs, files in os.walk(folder)
+        for name in files
+    )
+
+
+def keep_projects() -> bool:
+    """Move the projects saved inside the prefix to the home, before it is deleted.
+
+    TouchDesigner saves on C:'s Desktop by default. Whole folders are moved (Desktop,
+    Documents...) so the media next to a project comes along. False if a move failed.
+    """
+    users = os.path.join(WINE_PREFIX, "drive_c", "users")
+    found = []
+    for user in sorted(os.listdir(users)) if os.path.isdir(users) else []:
+        home = os.path.join(users, user)
+        if os.path.islink(home) or not os.path.isdir(home):
+            continue
+        for name in sorted(os.listdir(home)):
+            folder = os.path.join(home, name)
+            # Links point outside the prefix (or to a folder already listed)
+            if name == "AppData" or os.path.islink(folder) or not os.path.isdir(folder):
+                continue
+            if _has_projects(folder):
+                found.append((user, name, folder))
+    if not found:
+        return True
+
+    base = dest = os.path.expanduser("~/TouchDesigner-projects")
+    n = 1
+    while os.path.exists(dest):
+        n += 1
+        dest = f"{base}-{n}"
+    try:
+        for user, name, folder in found:
+            os.makedirs(os.path.join(dest, user), exist_ok=True)
+            shutil.move(folder, os.path.join(dest, user, name))
+    except OSError as e:
+        error(f"Could not move your projects to {dest}: {e}")
+        return False
+    success(f"Projects saved inside the install were moved to {dest}")
+    return True
+
+
 def uninstall_everything() -> None:
     """Completely remove TouchDesigner, runner, prefix, launcher, desktop entries."""
+    if not keep_projects():
+        error("Nothing was removed. Move your projects by hand, then try again.")
+        return
+
     info("Removing centralised backups...")
     backups = os.path.join(TD_BASE_DIR, "backups")
     if os.path.isdir(backups):
         safe_rm(backups)
         success("Centralised backups removed")
+
+    from .runner import remove_umu_sandbox_profile
+
+    remove_umu_sandbox_profile()
+
+    # Before the prefix: this installer may live in there and could not import it after
+    from .editor import remove_editor_config
+
+    remove_editor_config()
 
     info("Removing Wine prefix and runner...")
     if os.path.isdir(TD_BASE_DIR):
@@ -178,13 +237,9 @@ def uninstall_everything() -> None:
         path = os.path.join(MIME_ICON_DIR, icon)
         if os.path.isfile(path):
             safe_rm(path)
-
-    # Remove editor bridge configuration
-    try:
-        from .editor import remove_editor_config
-        remove_editor_config()
-    except ImportError:
-        pass
+    app_icon = os.path.expanduser("~/.local/share/icons/hicolor/scalable/apps/TouchDesigner.svg")
+    if os.path.isfile(app_icon):
+        safe_rm(app_icon)
 
     _update_desktop_database()
     print_hr()

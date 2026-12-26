@@ -3,6 +3,7 @@
 import os
 import shutil
 import sys
+from pathlib import Path
 
 from . import __version__
 from .utils import error, info, install_command, print_banner, print_hr, success, warning
@@ -34,29 +35,26 @@ def run_install(args):
 
     # Check prerequisites
     _check_prerequisites()
+    _warn_low_disk()
 
     # A runner cannot be switched on an existing prefix; fail before downloading anything
     from .runner import (
         RUNNER_PROTON11,
         choose_runner,
         ensure_runner_compatible,
-        require_umu,
+        RUNNER_NAMES,
+        PROTON_NAME,
+        ensure_umu,
     )
 
-    interactive = (
-        sys.stdin.isatty()
-        and sys.stdout.isatty()
-        and not args.non_interactive
-        and not args.headless
-        and not args.dry_run
-    )
-    runner = choose_runner(getattr(args, "runner", None), interactive)
+    requested = getattr(args, "runner", None)
+    runner = choose_runner(RUNNER_NAMES.get(requested))
     args.runner = runner
     ensure_runner_compatible(runner)
-    if runner == RUNNER_PROTON11 and not args.dry_run:
-        require_umu()
-        info("Runner: DAW-GE-Proton11 via umu-launcher (experimental)")
-        info("Credit: KitsuneDev/daw-proton-ge\n")
+    if runner == RUNNER_PROTON11:
+        info(f"Runner: {PROTON_NAME} (github.com/ismail-bahloul/touchdesigner-proton)\n")
+        if not args.dry_run:
+            ensure_umu()
 
     # Step 1: System packages
     from .distro import detect_distro, install_packages
@@ -78,9 +76,10 @@ def run_install(args):
     info("Step 2/6: Setting up compatibility runtime...")
     if not args.dry_run:
         if runner == RUNNER_PROTON11:
-            from .runner import download_proton11_runner
+            from .runner import download_proton_runner, prefetch_office_fonts
 
-            download_proton11_runner()
+            download_proton_runner()
+            office_fonts = prefetch_office_fonts()
         else:
             download_soda_runner()
     print()
@@ -111,9 +110,9 @@ def run_install(args):
     if not args.dry_run:
         info("Step 4/6: Installing compatibility libraries...")
         if runner == RUNNER_PROTON11:
-            from .runner import install_proton_fonts
+            from .runner import install_core_fonts
 
-            install_proton_fonts()
+            install_core_fonts()
             install_lucida_console()
         else:
             ensure_dir(WINETRICKS_TMP)
@@ -153,8 +152,9 @@ def run_install(args):
                 raise SystemExit(1)
             td_version = args.td_version if args.td_version != "latest" else versions[0]
             info(f"Non-interactive mode: selected version {td_version}")
-            downloaded = not os.path.isfile(installer_download_path(td_version))
-            td_exe_path = download_touchdesigner(td_version)
+            if not _already_installed(td_version):
+                downloaded = not os.path.isfile(installer_download_path(td_version))
+                td_exe_path = download_touchdesigner(td_version)
         else:
             try:
                 selected = select_version_interactive(versions)
@@ -178,8 +178,9 @@ def run_install(args):
                         td_exe_path = download_touchdesigner("", installer_path=path)
             else:
                 td_version = selected
-                downloaded = not os.path.isfile(installer_download_path(td_version))
-                td_exe_path = download_touchdesigner(td_version)
+                if not _already_installed(td_version):
+                    downloaded = not os.path.isfile(installer_download_path(td_version))
+                    td_exe_path = download_touchdesigner(td_version)
 
     # Step 6: Install TouchDesigner
     if td_exe_path and not args.dry_run:
@@ -188,6 +189,13 @@ def run_install(args):
             error("TouchDesigner installation failed")
             raise SystemExit(1)
     print()
+
+    # The Office fonts come from a slow server: they were downloaded in the background
+    if runner == RUNNER_PROTON11 and not args.dry_run:
+        from .runner import install_office_fonts
+
+        install_office_fonts(office_fonts)
+        print()
 
     # Step 7: IDS DLL patch
     from .patcher import patch_ids_dlls
@@ -199,8 +207,9 @@ def run_install(args):
 
     # Step 7b: Patch existing .toe files in Wine prefix
     from .patches import patch_toe_projects_in_drive
+    from .runner import needs_font_fix
 
-    if not args.dry_run:
+    if not args.dry_run and needs_font_fix():
         patch_toe_projects_in_drive()
     print()
 
@@ -241,7 +250,7 @@ def run_install(args):
     if td_exe_path and not args.dry_run and os.path.isfile(td_exe_path):
         if downloaded:
             safe_rm(td_exe_path)
-            info("Downloaded installer removed (freed ~2 GB)")
+            info("Downloaded installer removed (freed ~3 GB)")
         else:
             info(f"Installer kept: {td_exe_path}")
 
@@ -258,6 +267,17 @@ def run_install(args):
     print()
     info("Launch TouchDesigner from your desktop shortcut or application menu.")
     info("Or run: touchdesigner  (or ~/.local/bin/launch-touchdesigner.sh)")
+
+
+def _already_installed(version: str) -> bool:
+    """Running the installer again must not download the same 3 GB again."""
+    from .touchdesigner import WINE_PREFIX
+
+    exe = os.path.join(WINE_PREFIX, "drive_c", "Program Files", f"TouchDesigner {version}", "bin", "TouchDesigner.exe")
+    if not os.path.isfile(exe):
+        return False
+    success(f"TouchDesigner {version} is already installed")
+    return True
 
 
 def _pick_installer_file() -> str | None:
@@ -326,6 +346,21 @@ def _pick_installer_file() -> str | None:
             pass
 
     return None
+
+
+def _warn_low_disk() -> None:
+    """A new install takes about 13 GB, plus 3 GB while TouchDesigner is being installed."""
+    from .utils import TD_BASE_DIR
+
+    if os.path.isdir(os.path.join(TD_BASE_DIR, "prefix")):
+        return
+    try:
+        free = shutil.disk_usage(Path(TD_BASE_DIR).parent).free
+    except OSError:
+        return
+    if free < 17e9:
+        warning(f"Only {free / 1e9:.0f} GB free on this disk, a full install needs about 17 GB")
+        print()
 
 
 def _check_prerequisites():

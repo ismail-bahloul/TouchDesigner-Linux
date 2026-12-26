@@ -16,7 +16,11 @@ This page explains the patches and workarounds applied by the installer and laun
 
 ---
 
-## Wine runner choice: Soda over Proton
+## Wine runner choice
+
+New installs use [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton): GE-Proton plus patches for what broke in TouchDesigner. Its [patch list](https://github.com/ismail-bahloul/touchdesigner-proton/blob/main/patches/README.md) says what each one fixes. The font fix below is not needed there.
+
+### Before: why Soda was the default
 
 **Problem:** Most users trying TD on Linux reach for Proton (via Bottles or Steam) because it's the most well-known Wine distribution. Proton works for many Windows apps, but TD has specific needs that Proton doesn't handle well.
 
@@ -72,7 +76,7 @@ The bundled `Assets/lucon.ttf` is generated from DejaVu Sans Mono with its `name
 
 **Override:** `touchdesigner dpi 120` records a persistent value (survives launches and updates), or `TD_DPI=120 touchdesigner` for a one-off launch. The persistent choice is stored in `prefix/.td_dpi`, which the launcher reads before falling back to auto-detection.
 
-**File:** `apply_font_dpi()` (AUR launcher) and the `UI scaling (LogPixels)` block in the generated shell launcher (`td_lib/launcher.py`).
+**File:** the `UI scaling (LogPixels)` block of the launcher (`td_lib/launcher.py`).
 
 ---
 
@@ -82,24 +86,7 @@ The bundled `Assets/lucon.ttf` is generated from DejaVu Sans Mono with its `name
 
 **Fix:** `wineboot -u` only runs on the very first launch. A flag file (`.td_initialized`) is created in the prefix directory to track this. On subsequent launches, the flag file is detected and wineboot is skipped.
 
-**File:** `ensure_wine_ready()` in the launcher script.
-
----
-
-## Prefix setup and drive symlinks
-
-**Problem:** The pre-built Wine prefix contains `dosdevices` with many symlinks (`z:` -> `/`, `c:` -> `../drive_c`, `com1` through `com32` -> `/dev/ttyS*`). Copying these with `shutil.copytree` fails because some symlinks already exist at the destination or point to invalid paths.
-
-**Fix:** `dosdevices` is skipped during prefix copy. After copying, only the two essential symlinks are created:
-
-- `dosdevices/c:` -> `../drive_c` (required for Wine to find `C:\windows`, `kernel32.dll`)
-- `dosdevices/z:` -> `/` (required for Wine to access the Linux filesystem)
-
-Wine recreates the remaining symlinks (`d:`, `com*`, etc.) on first `wineboot`.
-
-The prefix is only copied when the user has none: `system.reg`, copied last, marks a complete one. After that the launcher never writes the package defaults over it, except for `C:\windows`, refreshed once per package update.
-
-**File:** `setup_prefix()` and `ensure_drives()` in the AUR launcher.
+**File:** the `First-launch setup` block of the launcher (`td_lib/launcher.py`).
 
 ---
 
@@ -109,7 +96,7 @@ The prefix is only copied when the user has none: `system.reg`, copied last, mar
 
 **Fix:** Before anything writes to the prefix, the launcher backups the `Derivative/` folder to `Derivative.bak/`. After wineboot, the backup is restored if the folder was cleared or overwritten.
 
-**File:** `backup_license()` / `restore_license()` in the launcher script.
+**File:** the `First-launch setup` block of the launcher, and `install_touchdesigner()` in `td_lib/touchdesigner.py`.
 
 A full uninstall (`touchdesigner uninstall` → *Uninstall EVERYTHING*) removes the whole prefix - including `ins*.dat` - so the license activation is lost by design. The uninstaller prints a warning before deleting it (`_warn_license_loss()` in `td_lib/cleanup.py`), and removing a single version does **not** touch the license.
 
@@ -122,7 +109,7 @@ A full uninstall (`touchdesigner uninstall` → *Uninstall EVERYTHING*) removes 
 - GPU(s) and Vulkan support
 - Disk space
 - Wine prefix status
-- Installed TouchDesigner versions (both curl and AUR install paths)
+- Installed TouchDesigner versions
 - IDS patch status
 
 This is the first thing to ask when someone reports an issue.
@@ -135,7 +122,7 @@ This is the first thing to ask when someone reports an issue.
 
 **Fix:** A `touchdesigner codemeter` command detects the runtime, starts it, and manages the client's Server Search List (`cmu32 --add-server`/`cmu.exe`, with a registry fallback). The launcher auto-starts `CodeMeter.exe` if installed.
 
-**Current limitation (tested 2026-08):** the CodeMeter service itself does not start under the project's Wine runner: Wibu's AxProtector-protected `cpsrt.dll` fails to map (`c000007b`), so the network client path under Wine is blocked for now. The server side (native Linux / Docker / other hosts, UDP/TCP 22350) works and is validated; the tooling remains useful for detection and configuration. See [`docs/codemeter.md`](codemeter.md) for the full picture.
+**Current limitation (tested 2026-08):** the CodeMeter service itself does not start on Soda (it starts on Proton, but no real license was tried): Wibu's AxProtector-protected `cpsrt.dll` fails to map (`c000007b`), so the network client path is blocked there. The server side (native Linux / Docker / other hosts, UDP/TCP 22350) works and is validated; the tooling remains useful for detection and configuration. See [`docs/codemeter.md`](codemeter.md) for the full picture.
 
 **File:** `td_lib/codemeter.py`
 

@@ -425,11 +425,14 @@ def run_desktop_integration(
         create_shortcuts(icon_path)
         create_versioned_shortcuts(icon_path)
 
-    # Font fix
-    info("Installing font/UI fix...")
-    fix_path = install_font_fix()
-    if fix_path:
-        distribute_font_fix()
+    # Font fix (touchdesigner-proton does not need it)
+    from .runner import needs_font_fix
+
+    if needs_font_fix():
+        info("Installing font/UI fix...")
+        fix_path = install_font_fix()
+        if fix_path:
+            distribute_font_fix()
 
     # File associations
     if associate_flag:

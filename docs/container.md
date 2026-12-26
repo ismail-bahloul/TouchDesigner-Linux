@@ -24,8 +24,10 @@ touchdesigner install --container
 - **Works on any distro, immutable or not.** SteamOS, Fedora Silverblue,
   NixOS, or anything else - no `steamos-readonly disable`, no touching
   `/etc`.
-- **No `sudo` on the host.** Only the user-level `distrobox` / `podman`
-  (or `docker`) commands are used.
+- **No `sudo` on the host** with podman. Only the user-level `distrobox` / `podman`
+  (or `docker`) commands are used. With docker on Ubuntu, one AppArmor profile is added on the
+  host (it asks for `sudo`): Proton starts its own container inside this one, and Ubuntu blocks
+  that by default.
 - **Clean removal.** `touchdesigner uninstall --container-remove` deletes the
   container; the host is exactly as it was before.
 
@@ -61,8 +63,6 @@ touchdesigner uninstall --container-remove
 
 After `--container-remove`, use `touchdesigner install --container` to get the container
 back. Without `--container`, the install would go on the host.
-
-With the AUR package, `touchdesigner install` is left to pacman: use the first command above.
 
 The container is named `touchdesigner-linux` and uses `ubuntu:24.04` by
 default. Both are overridable:
@@ -130,7 +130,7 @@ it works from the host.
 ## Launching
 
 A `touchdesigner` command is installed in `~/.local/bin` (symlink to the
-launcher, same as the AUR package's `/usr/bin/touchdesigner`). It works
+launcher). It works
 from the host *and* from inside the container - with the shim it re-enters
 the container when needed:
 
@@ -204,8 +204,8 @@ works as before.
   That usually works, but mixing a host-created prefix with container
   libraries is the least tested path - `touchdesigner install --container-create` +
   fresh install is the cleanest when switching.
-- **CodeMeter client** stays blocked under Wine regardless of container mode
-  (see [codemeter.md](codemeter.md)). The `docker-codemeter` *server*
+- **CodeMeter client** is blocked on Soda and not tested with a real license on Proton,
+  in container mode or not (see [codemeter.md](codemeter.md)). The `docker-codemeter` *server*
   remains a good companion.
 
 ## Troubleshooting

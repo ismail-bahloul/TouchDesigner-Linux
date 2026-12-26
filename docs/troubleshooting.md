@@ -1,5 +1,13 @@
 # Troubleshooting
 
+## The install takes 40 minutes or `innoextract does not start`
+
+A system update can break the `innoextract` package until your distro rebuilds it. The installer then uses TouchDesigner's own setup in Wine, which works but is much slower. Update your system, or on CachyOS take the Arch package:
+
+```bash
+sudo pacman -S extra/innoextract
+```
+
 ## Version list fetch fails
 
 Script falls back to a curated list automatically. No action needed.
@@ -10,7 +18,7 @@ Non-blocking fallback. UI and projects still work. The launcher auto-patches `.t
 
 ## License invalidated after an update (new System Code, re-activation needed)
 
-Reported with AUR updates (`paru -Syu` / `yay -Syu`): after updating the package, TouchDesigner showed a new System Code and asked for re-activation (consuming another activation).
+Reported with updates of the old AUR package (`paru -Syu` / `yay -Syu`): after updating the package, TouchDesigner showed a new System Code and asked for re-activation (consuming another activation).
 
 **v1.7.0 hardens the launcher against this:** the package ProgramData refresh no longer touches `ProgramData/Derivative/` (your activated `ins*.dat`), and the license is backed up before wineboot/updates and restored after. If you were affected, update to v1.7.0+ and the license files survive updates; if you still see a System Code change, please open an issue with `touchdesigner doctor` output.
 
@@ -63,6 +71,14 @@ TD_DPI=120 touchdesigner
 ```
 
 On first launch the launcher auto-detects the DPI from the display and prints the value it chose together with the command to change it.
+
+## Ubuntu: `bwrap: setting up uid map: Permission denied`
+
+Ubuntu 24.04 and the distros based on it only let programs with an AppArmor profile start a
+container, and Proton runs in one. The installer adds a profile for its own `umu-run`
+(`/etc/apparmor.d/touchdesigner-linux-*`), and nothing else on the system changes. If you see this
+error, run `touchdesigner update`. If you installed umu-launcher yourself, use the package from
+[its releases](https://github.com/Open-Wine-Components/umu-launcher/releases), it brings its own profile.
 
 ## Ubuntu/Debian `:i386` dependency errors (Breaks, version mismatch)
 

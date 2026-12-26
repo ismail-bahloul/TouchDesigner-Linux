@@ -2,15 +2,62 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [2.0.0beta] - not released yet
 
 ### Changed
 
+- **New installs run on Proton**, with
+  [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton): NVIDIA TOPs, Engine
+  COMP and Web Render work out of the box. `--runner soda` still installs Soda.
+- **Installs made with `--runner proton11` move to it** with `touchdesigner update`. The license stays.
+- **Projects are not modified anymore on Proton.** The cut letters are fixed in Wine, so
+  `wine_ui_fixes.tox` is only used on Soda.
+- **Open, Save and Import use the file dialog of your desktop** on Proton (KDE, GNOME...) instead of Wine's
+  old one. Based on [wine-native-file-picker](https://github.com/Camstraps/wine-native-file-picker) by
+  Camstraps.
+- **umu-launcher is installed for you** when your system doesn't have it.
+- **The AUR package only contains the `touchdesigner` command.** TouchDesigner is installed in your
+  home with `touchdesigner install`, by the same code as the one-liner, so it gets Proton too and
+  `install`, `update` and `uninstall` work. Coming from an older package, run
+  `touchdesigner install` once: your license and settings are kept.
+- **Container mode installs Proton too.**
+- Existing Soda installs stay on Soda.
+- **Installing on Proton is faster.** 70 MB of fonts instead of 600, with the same text on screen. The
+  slowest ones download in the background.
+- **The first start is faster** on systems that have the Noto Sans CJK fonts: about 40 seconds instead
+  of almost two minutes of black screen.
+- **The Proton build is lighter.** 230 MB to download, 1.1 GB on disk. Wine Mono and Gecko are left out:
+  if a plugin needs .NET or HTML, Wine offers to download them.
+- **A download that drops goes on from where it stopped**, instead of starting the 3 GB again.
+- **The installer says how much of TouchDesigner is installed**, and warns before downloading when the
+  disk is too full.
+- **`touchdesigner -v` also shows the runner**, useful in bug reports.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.
 
 ### Fixed
 
+- **Uninstalling everything deleted the projects saved inside the install.** TouchDesigner saves on
+  its own `C:` Desktop by default. They are now moved to `~/TouchDesigner-projects` first.
+- **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
+  minutes. The installer now says why and how to fix it. Seen on CachyOS after a boost update.
+- **`touchdesigner` did not find an install made with `TD_BASE_DIR`**, except in container mode. The
+  command and the shortcut now remember the folder.
+- **Running the installer again downloaded TouchDesigner again** even when that version was installed.
+- **A full uninstall ended with a Python error** and left `td-editor` and an icon behind.
+- **Proton could not start on Ubuntu 24.04** and the distros based on it
+  (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its
+  own `umu-run`.
+- **`TD_BRANCH` was ignored** by the one-liner when the installer was already there.
+- **On recent Fedora releases the `7z` command was missing** and the install stopped. The installer now
+  asks for the command itself instead of the `p7zip` package.
+- **On a Fedora that isn't fully up to date, no package was installed**: the 32-bit ones conflicted with
+  the older 64-bit ones. Those are now updated first.
+- **Container mode hung or failed on X11 sessions** (`Authorization required`): the display refused the
+  container because its hostname is different.
+- **On Arch, the errors of pacman were hidden** when a package could not be installed.
+- **On Arch, no more sudo prompt** when the packages are already there.
+- **One failed font download stopped a new Proton install.** Only the core fonts are required now.
 - **Docs: `touchdesigner install` does not recreate a container removed with
   `--container-remove`**, it installs on the host. Add `--container` to get the container back.
 

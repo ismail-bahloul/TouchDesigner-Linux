@@ -9,8 +9,8 @@ from .utils import TD_BASE_DIR, ensure_dir, info, success, warning
 from .wine import RUNNER_DIR, WINE_PREFIX
 
 LAUNCHER_PATH = os.path.expanduser("~/.local/bin/launch-touchdesigner.sh")
-# Friendly terminal command, symlinked to the launcher (the AUR package
-# already ships /usr/bin/touchdesigner - parity for curl installs).
+# Friendly terminal command, symlinked to the launcher (the AUR package also
+# ships /usr/bin/touchdesigner, which runs the same launcher).
 TD_COMMAND = os.path.expanduser("~/.local/bin/touchdesigner")
 # Installer command. The docs tell users to run `td-install ...` after the
 # install, but a curl install leaves the script in the cached clone, so this
@@ -61,6 +61,16 @@ def is_installer_command(path: str) -> bool:
     return head.startswith("#!/bin/bash") and INSTALLER_COMMAND_MARKER in head
 
 
+def _remember_base_dir() -> str:
+    """Shell lines that make a command find an install made with TD_BASE_DIR set.
+
+    Shortcuts and later commands run without that variable. Setting it still wins.
+    """
+    if TD_BASE_DIR == os.path.expanduser("~/.local/share/touchdesigner-linux"):
+        return ""
+    return f'[ -n "$TD_BASE_DIR" ] || TD_BASE_DIR={shlex.quote(TD_BASE_DIR)}\nexport TD_BASE_DIR\n'
+
+
 def create_installer_command() -> str | None:
     """Put ``td-install`` on the PATH, next to the ``touchdesigner`` command.
 
@@ -76,7 +86,7 @@ def create_installer_command() -> str | None:
     quoted = shlex.quote(target)
     content = f'''#!/bin/bash
 # TouchDesigner-Linux installer command --- {INSTALLER_COMMAND_MARKER}
-if [ ! -x {quoted} ]; then
+{_remember_base_dir()}if [ ! -x {quoted} ]; then
     echo "td-install: {target} is missing." >&2
     echo "Reinstall with: curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash" >&2
     exit 1
@@ -132,14 +142,7 @@ if [ -z "${{DISTROBOX_ENTER_PATH:-}}" ] && command -v distrobox >/dev/null 2>&1;
 fi
 '''
 
-    # A non-default TD_BASE_DIR (e.g. to escape a noexec $HOME) lives inside
-    # the container, so it must be baked in - desktop shortcuts launch the
-    # launcher from the host without that env var.
-    baked_base = ""
-    if container_mode and TD_BASE_DIR != os.path.expanduser(
-        "~/.local/share/touchdesigner-linux"
-    ):
-        baked_base = f'export TD_BASE_DIR="{TD_BASE_DIR}"\n'
+    baked_base = _remember_base_dir()
 
     # ── Template: note that {{ and }} escape literal braces in the f-string ──
     launcher_content = f'''#!/bin/bash
@@ -147,7 +150,7 @@ fi
 {baked_base}TD_BASE_DIR="${{TD_BASE_DIR:-${{HOME}}/.local/share/touchdesigner-linux}}"
 RUNNER_DIR="${{TD_BASE_DIR%/}}/runner"
 WINE_PREFIX="${{TD_BASE_DIR%/}}/prefix"
-# Runner kind written by td-install: "soda" (default) or "proton11" (--runner proton11)
+# Runner kind written by td-install: "proton11" (Proton) or "soda"
 RUNNER_KIND="soda"
 [ -f "${{TD_BASE_DIR%/}}/.runner" ] && RUNNER_KIND="$(cat "${{TD_BASE_DIR%/}}/.runner" 2>/dev/null)"
 # ── Commands: `touchdesigner update`, `touchdesigner pip ...` run the installer ──
@@ -193,7 +196,7 @@ Options:
   -h, --help        Show this help and exit
   -v, --version     Tool version + installed TouchDesigner versions
   --list            Tool version + versions with full paths
-  --no-patch        Skip the automatic .toe font-fix patching
+  --no-patch        Skip the font fix added to .toe files (Soda only)
   --verbose         Show Wine debug output (errors and warnings)
   --exe <path>      Launch a specific TouchDesigner.exe (or --exe=<path>)
   project.toe       Open a project file (file:// URLs work too)
@@ -205,6 +208,12 @@ HELP
         ;;
       -v|--version|--list)
         echo "TouchDesigner-Linux v{__version__}"
+        if [ "$RUNNER_KIND" = "proton11" ]; then
+            RUNNER_VERSION="$(cut -s -d' ' -f2 "$RUNNER_DIR/version" 2>/dev/null)"
+            echo "Runner: ${{RUNNER_VERSION:-Proton}}"
+        elif [ -d "$RUNNER_DIR" ]; then
+            echo "Runner: Soda"
+        fi
         FOUND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V)"
         if [ -z "$FOUND" ]; then
             echo "TouchDesigner: not installed in $WINE_PREFIX" >&2
@@ -267,28 +276,26 @@ notify_warn() {{
     command -v notify-send >/dev/null 2>&1 && notify-send -a "TouchDesigner" -u normal -i "TouchDesigner" "TouchDesigner" "$*" 2>/dev/null || true
 }}
 
-# --- Proton runner (td-install --runner proton11): Wine goes through umu-run.
+# --- Proton runner: Wine goes through umu-run.
 # runner/bin/wine64 is a relay to umu-run, so the rest of this script is unchanged.
 if [ "$RUNNER_KIND" = "proton11" ]; then
-    if ! command -v umu-run >/dev/null 2>&1; then
-        notify_fail "umu-run not found. The Proton runner needs umu-launcher (run 'touchdesigner doctor')."
-        exit 1
-    fi
+    # touchdesigner-proton draws the letters whole: projects don't need the font fix
+    grep -q 'TD-Proton' "$RUNNER_DIR/version" 2>/dev/null && NO_PATCH=1
     export PROTONPATH="$RUNNER_DIR"
     export WINEPREFIX="$WINE_PREFIX"
     export GAMEID="${{GAMEID:-umu-default}}"
     [ -f "${{TD_BASE_DIR%/}}/proton11.env" ] && . "${{TD_BASE_DIR%/}}/proton11.env"
     [ -f "${{TD_BASE_DIR%/}}/proton11.user.env" ] && . "${{TD_BASE_DIR%/}}/proton11.user.env"
+    if ! command -v umu-run >/dev/null 2>&1; then
+        notify_fail "umu-run not found. Run 'touchdesigner update' to install it."
+        exit 1
+    fi
 fi
 
-# --- Find wine64 (support both Soda runner and AUR paths) ---
+# --- Find wine64 ---
 find_wine64() {{
     if [ -f "$RUNNER_DIR/bin/wine64" ]; then
         echo "$RUNNER_DIR/bin/wine64"
-        return 0
-    fi
-    if [ -f "/opt/touchdesigner/wine/bin/wine64" ]; then
-        echo "/opt/touchdesigner/wine/bin/wine64"
         return 0
     fi
     command -v wine64 2>/dev/null || echo ""
@@ -307,17 +314,7 @@ export KMP_AFFINITY="disabled"  # Fixes Intel OpenMP (torch) under Wine TkG
 export PYTHONPATH="${{PYTHONPATH:+${{PYTHONPATH}}:}}C:/users/steamuser/AppData/Roaming/Python/Python311/site-packages"
 
 find_touchdesigner_exe() {{
-    local exe
-    exe=$(find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V | tail -n 1)
-    if [ -n "$exe" ]; then
-        echo "$exe"
-        return 0
-    fi
-    if [ -f "/opt/touchdesigner/td/bin/TouchDesigner.exe" ]; then
-        echo "/opt/touchdesigner/td/bin/TouchDesigner.exe"
-        return 0
-    fi
-    find /opt/touchdesigner -type f -iname 'TouchDesigner.exe' 2>/dev/null | head -n 1
+    find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V | tail -n 1
 }}
 
 TOUCHDESIGNER_EXE_OVERRIDE_ARG=""
@@ -368,9 +365,7 @@ fi
 
 # --- Auto-patching .toe files with wine_ui_fixes.tox ---
 TOE_EXPAND="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toeexpand.exe' 2>/dev/null | sort -V | tail -n1 || true)"
-[ -n "$TOE_EXPAND" ] || TOE_EXPAND="/opt/touchdesigner/td/bin/toeexpand.exe"
 TOE_COLLAPSE="$(find "$WINE_PREFIX/drive_c" -type f -iname 'toecollapse.exe' 2>/dev/null | sort -V | tail -n1 || true)"
-[ -n "$TOE_COLLAPSE" ] || TOE_COLLAPSE="/opt/touchdesigner/td/bin/toecollapse.exe"
 # Run them by their Windows path: on the proton11 runner a Unix path goes through
 # Proton's umu.exe, which opens a console window for each call.
 to_win_path() {{

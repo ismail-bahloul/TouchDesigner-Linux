@@ -9,11 +9,14 @@ This is a living document - priorities may shift based on feedback and contribut
 
 Everything in TouchDesigner works on Linux, on Proton with our fixes. In order:
 
-1. The patched set on every GPU, not only NVIDIA.
-2. Reports from Intel and discrete AMD machines.
-3. `proton11` tested on Ubuntu and openSUSE.
-4. `proton11` is the default for new installs. Existing Soda installs stay on Soda.
-5. The AUR package gets it too.
+1. ✅ The patched set on every GPU, not only NVIDIA.
+2. ✅ One Proton build with everything in it: [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton).
+3. ✅ Proton is the default for new installs. Existing Soda installs stay on Soda.
+4. ✅ The AUR package gets it too.
+5. ✅ Container mode on Proton.
+6. Reports from Intel, discrete AMD, Ubuntu, Fedora and openSUSE machines.
+
+1 to 5 are on the `v2` branch, not released yet.
 
 ---
 
@@ -21,7 +24,7 @@ Everything in TouchDesigner works on Linux, on Proton with our fixes. In order:
 
 ### 1. Multiple Wine runners (Wine-GE / Proton)
 
-Currently locked to **Soda Wine 9.0-1** - still the recommended default. See [`docs/runners.md`](docs/runners.md) for the full comparison (8 runners tested).
+Proton ([touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton)) is the default since v2.0, Soda Wine 9.0-1 before. What follows is the history. See [`docs/runners.md`](docs/runners.md) for the full comparison (8 runners tested).
 
 **Key findings:**
 - **Wine 9.x** (Soda, TkG, vanilla) → fully compatible
@@ -94,7 +97,7 @@ Partially done - **multi-version side-by-side**, version picker on install, vers
 
 ### 8. Distribution packages (Flatpak)
 
-**AUR package** - ✅ **Done!** `paru -S touchdesigner-linux` with automatic updates.
+**AUR package** - ✅ **Done!** `paru -S touchdesigner-linux`, then `touchdesigner install`.
 
 **Flatpak** - Distro-agnostic, sandboxed, one-command install. Requires more work around GPU driver access and sandboxing.
 

@@ -70,7 +70,7 @@ def _prefix() -> str:
 
 
 def _find_wine64() -> str | None:
-    """Find the wine64 binary (Soda runner, AUR, or system PATH).
+    """Find the wine64 binary (installed runner or system PATH).
 
     ``WINELOADER`` takes precedence, so a foreign prefix can be driven with
     the Wine build that owns it (e.g. a Proton/UMU ``files/bin/wine64``).
@@ -81,13 +81,9 @@ def _find_wine64() -> str | None:
     if loader and os.path.isfile(loader):
         return loader
 
-    candidates = [
-        os.path.join(RUNNER_DIR, "bin", "wine64"),
-        "/opt/touchdesigner/wine/bin/wine64",
-    ]
-    for c in candidates:
-        if os.path.isfile(c):
-            return c
+    wine64 = os.path.join(RUNNER_DIR, "bin", "wine64")
+    if os.path.isfile(wine64):
+        return wine64
     return shutil.which("wine64")
 
 

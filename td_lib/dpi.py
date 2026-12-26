@@ -19,8 +19,8 @@ from .utils import ensure_dir, error, info, install_command, safe_rm, success, w
 from .wine import RUNNER_DIR, WINE_PREFIX
 
 LOG_PIXELS_KEY = "HKEY_CURRENT_CONFIG\\Software\\Fonts"
-# Persisted DPI choice, read by the launcher (see td_lib/launcher.py and the AUR
-# launcher). Stored next to the prefix's init flag so the two live together.
+# Persisted DPI choice, read by the launcher (see td_lib/launcher.py).
+# Stored next to the prefix's init flag so the two live together.
 DPI_PIN_PATH = os.path.join(WINE_PREFIX, ".td_dpi")
 
 # LogPixels -> display scale: 96=100%, 120=125%, 144=150%, 192=200%.
@@ -28,14 +28,10 @@ DPI_PRESETS = (96, 120, 144, 192)
 
 
 def _find_wine64() -> str | None:
-    """Find the wine64 binary (Soda runner, AUR, or system PATH)."""
-    candidates = [
-        os.path.join(RUNNER_DIR, "bin", "wine64"),
-        "/opt/touchdesigner/wine/bin/wine64",
-    ]
-    for c in candidates:
-        if os.path.isfile(c):
-            return c
+    """Find the wine64 binary (installed runner or system PATH)."""
+    wine64 = os.path.join(RUNNER_DIR, "bin", "wine64")
+    if os.path.isfile(wine64):
+        return wine64
     return shutil.which("wine64")
 
 
