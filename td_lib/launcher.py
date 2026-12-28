@@ -530,7 +530,8 @@ if [ -d "$WINE_PREFIX/drive_c/ProgramData/Derivative" ]; then
           "$WINE_PREFIX/drive_c/ProgramData/Derivative.bak" 2>/dev/null || true
 fi
 
-WINEPREFIX="$WINE_PREFIX" "$WINE_BIN/wineboot" -u >/dev/null 2>&1 || true
+# Without the overrides, Wine stops here on its Mono and Gecko download windows.
+WINEPREFIX="$WINE_PREFIX" WINEDLLOVERRIDES="mscoree=;mshtml=" "$WINE_BIN/wineboot" -u >/dev/null 2>&1 || true
 sleep 2
 
 if [ -d "$WINE_PREFIX/drive_c/ProgramData/Derivative.bak" ]; then

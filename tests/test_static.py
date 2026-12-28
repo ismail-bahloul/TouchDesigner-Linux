@@ -1325,6 +1325,8 @@ def test_launcher_script():
             "launcher has find_touchdesigner_exe", "find_touchdesigner_exe" in content
         )
         check("launcher has auto-patching", "check_and_patch_toe" in content)
+        check("first start skips the Mono and Gecko windows",
+              'WINEDLLOVERRIDES="mscoree=;mshtml=" "$WINE_BIN/wineboot" -u' in content)
         check("launcher has backup cleanup", "BACKUP_DIR" in content)
         check(
             "launcher has version-aware fix detection",
