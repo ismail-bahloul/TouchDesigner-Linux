@@ -1,3 +1,3 @@
 """TouchDesigner-Linux library package."""
 
-__version__ = "2.0.0beta"
+__version__ = "2.0.0"

@@ -2,93 +2,66 @@
 
 All notable changes to this project are documented here.
 
-## [2.0.0beta] - not released yet
+## [Unreleased]
+
+## [2.0.0] - 2026-12-28
+
+New installs now run on [our own Proton build](https://github.com/ismail-bahloul/touchdesigner-proton) instead of Soda. Much more of TouchDesigner works, and there is less to set up.
+
+**Before you update**
+
+- **You are on Soda:** nothing changes, you stay on it. It only gets fixes for serious bugs now. [How to move to Proton](https://github.com/ismail-bahloul/TouchDesigner-Linux/blob/main/docs/runners.md#touchdesigner-proton-the-default-runner)
+- **You installed with `--runner proton11`:** `touchdesigner update` moves you to the new build.
+- **You use the AUR package:** run `touchdesigner install` once after the update.
+
+Your license and settings are kept in all three cases.
 
 ### Added
 
-- **Face Track and Body Track CHOPs work on Proton**, on an RTX card. They need NVIDIA's AR SDK, on Windows
-  too: `touchdesigner install --nvidia-ar` downloads it (~1.3 GB).
-- **Screen Grab TOP works on Wayland**, on Proton. Your desktop asks which screen to share, one at a time.
-  `touchdesigner doctor` tells which package to install when screen sharing is missing, like on niri.
+- NVIDIA TOPs, Engine COMP and Web Render work out of the box
+- Face Track and Body Track on RTX cards, with `touchdesigner install --nvidia-ar`
+- Screen Grab on Wayland, one screen at a time
+- Open, Save and Import use the file dialog of your desktop
 
 ### Changed
 
-- **New installs run on Proton**, with
-  [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton): NVIDIA TOPs, Engine
-  COMP and Web Render work out of the box. `--runner soda` still installs Soda.
-- **Installs made with `--runner proton11` move to it** with `touchdesigner update`. The license stays.
-- **Projects are not modified anymore on Proton.** The cut letters are fixed in Wine, so
-  `wine_ui_fixes.tox` is only used on Soda.
-- **Open, Save and Import use the file dialog of your desktop** on Proton (KDE, GNOME...) instead of Wine's
-  old one. Based on [wine-native-file-picker](https://github.com/Camstraps/wine-native-file-picker) by
-  Camstraps.
-- **umu-launcher is installed for you** when your system doesn't have it.
-- **The AUR package only contains the `touchdesigner` command.** TouchDesigner is installed in your
-  home with `touchdesigner install`, by the same code as the one-liner, so it gets Proton too and
-  `install`, `update` and `uninstall` work. Coming from an older package, run
-  `touchdesigner install` once: your license and settings are kept.
-- **Container mode installs Proton too.**
-- **Soda is now the old runner.** Existing installs keep working on it, but it only gets fixes for serious bugs.
-- **Installing on Proton is faster.** 70 MB of fonts instead of 600, with the same text on screen. The
-  slowest ones download in the background.
-- **The first start is faster** on systems that have the Noto Sans CJK fonts: about 40 seconds instead
-  of almost two minutes of black screen.
-- **The Proton build is lighter.** 230 MB to download, 1.1 GB on disk. Wine Mono and Gecko are left out:
-  if a plugin needs .NET or HTML, Wine offers to download them.
-- **A download that drops goes on from where it stopped**, instead of starting the 3 GB again.
-- **The installer says how much of TouchDesigner is installed**, and warns before downloading when the
-  disk is too full.
-- **`touchdesigner -v` also shows the runner**, useful in bug reports. `touchdesigner doctor` shows the
-  desktop and the NVIDIA driver version, and keeps its lines in order when saved to a file.
-- **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
-  still works.
+- Your projects are not modified anymore to fix the fonts
+- Container mode runs on Proton too
+- umu-launcher is installed for you if you don't have it
+- Faster install: 70 MB of fonts instead of 600, and a download that drops continues where it stopped
+- Faster first start if you have the Noto CJK fonts: 40 seconds instead of 2 minutes
+- `touchdesigner doctor` also shows your desktop, your NVIDIA driver, and the package to install when Screen Grab can't work
 
 ### Fixed
 
-- **Uninstalling everything deleted the projects saved inside the install.** TouchDesigner saves on
-  its own `C:` Desktop by default. They are now moved to `~/TouchDesigner-projects` first.
-- **Uninstalling everything deleted the whole `TD_BASE_DIR` folder**, even with other files in it. Only
-  what the installer made is removed now.
-- **Running the installer again could delete the install**, projects and license included, when Wine
-  didn't start. The old prefix is now kept next to the new one.
-- **Installing without a display (SSH) failed** after downloading the 3 GB of TouchDesigner.
-- **On Soda, opening `project.toe` deleted `project.toe.dir`** next to it, the folder `toeexpand` makes to
-  put a project in git. The font fix now works on a copy.
-- **On Proton, opening a second project did nothing while the first one was open**, and TouchDesigner didn't
-  start next to the CodeMeter runtime.
-- **Deleting a Spectrum TOP closed TouchDesigner** with "Vulkan Device Error" on NVIDIA. Fixed on Proton.
-- **On Soda, the first start waited behind a "Wine Mono Installer" window.** TouchDesigner doesn't need Mono.
-- **Uninstalling while TouchDesigner was running** deleted its files under it. It now asks to close it first.
-- **`touchdesigner update` while TouchDesigner was running** closed it without saving on Soda. `update` and
-  `install` now ask to close it first.
-- **`touchdesigner update` with nothing installed** ended with a Python error.
-- **`touchdesigner update` replaced the text editor chosen in TouchDesigner's preferences.**
-- **`touchdesigner pip install` stopped after 10 minutes**, too short for torch on a slow connection.
-- **In the menus, the numbers did nothing and Esc froze** until two more keys were pressed.
-- **`touchdesigner project.toe` with a relative path**, and pip packages when `PYTHONPATH` is already set
-  on Linux (ROS, Houdini...), in TouchDesigner and in `touchdesigner pip`.
-- **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
-  minutes. The installer now says why and how to fix it. Seen on CachyOS after a boost update.
-- **`touchdesigner` did not find an install made with `TD_BASE_DIR`**, except in container mode. The
-  command and the shortcut now remember the folder.
-- **Running the installer again downloaded TouchDesigner again** even when that version was installed.
-- **A full uninstall ended with a Python error** and left `td-editor` and an icon behind.
-- **Proton could not start on Ubuntu 24.04** and the distros based on it
-  (`bwrap: setting up uid map: Permission denied`). The installer adds an AppArmor profile for its
-  own `umu-run`.
-- **`TD_BRANCH` was ignored** by the one-liner when the installer was already there.
-- **On recent Fedora releases the `7z` command was missing** and the install stopped. The installer now
-  asks for the command itself instead of the `p7zip` package.
-- **On a Fedora that isn't fully up to date, no package was installed**: the 32-bit ones conflicted with
-  the older 64-bit ones. Those are now updated first.
-- **The command to install distrobox, shown by container mode, was a dead link.**
-- **Container mode hung or failed on X11 sessions** (`Authorization required`): the display refused the
-  container because its hostname is different.
-- **On Arch, the errors of pacman were hidden** when a package could not be installed.
-- **On Arch, no more sudo prompt** when the packages are already there.
-- **One failed font download stopped a new Proton install.** Only the core fonts are required now.
-- **Docs: `touchdesigner install` does not recreate a container removed with
-  `--container-remove`**, it installs on the host. Add `--container` to get the container back.
+**Your files**
+
+- Uninstalling everything deleted the projects saved inside the install. They now go to `~/TouchDesigner-projects`
+- Running the installer again could delete the install when Wine didn't start
+- Updating or uninstalling with TouchDesigner open now asks you to close it first
+- Updating replaced the text editor you had chosen
+
+**TouchDesigner**
+
+- Deleting a Spectrum TOP crashed on NVIDIA
+- A second project didn't open while the first one was open
+- `touchdesigner project.toe` works with a relative path
+- `touchdesigner pip install` stopped after 10 minutes
+
+**Install**
+
+- Ubuntu 24.04: Proton could not start
+- Fedora: missing packages, or no package installed at all
+- Arch: pacman errors were hidden
+- Container mode hung on X11
+- Installing over SSH failed after the 3 GB download
+- The number keys and Esc didn't work in the menus
+
+### Not tested yet
+
+Desktop AMD cards, rendering on Intel, GNOME, Sway, and license dongles with a real license. If you have one of these, [tell me how it goes](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/59).
+
+Thanks to grinchdubs for testing on niri, Camstraps for the file dialogs and KitsuneDev for the first Proton patches.
 
 ## [1.11.0] - 2026-12-23
 
