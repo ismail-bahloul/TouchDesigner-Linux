@@ -63,7 +63,7 @@ Your license and settings are kept in all three cases.
 
 ### Not tested yet
 
-Desktop AMD cards, rendering on Intel, GNOME, Sway, and license dongles with a real license. If you have one of these, [tell me how it goes](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/59).
+Desktop AMD cards, rendering on Intel, Sway, Screen Grab on GNOME, and license dongles with a real license. If you have one of these, [tell me how it goes](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/59).
 
 Thanks to grinchdubs for testing on niri, Camstraps for the file dialogs and KitsuneDev for the first Proton patches.
 
