@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `touchdesigner` ran the wrong installer when another `td-install` was already in `~/.local/bin`
+
 ## [2.0.0] - 2026-12-28
 
 New installs now run on [our own Proton build](https://github.com/ismail-bahloul/touchdesigner-proton) instead of Soda. Much more of TouchDesigner works, and there is less to set up.

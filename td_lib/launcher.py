@@ -143,6 +143,10 @@ fi
 '''
 
     baked_base = _remember_base_dir()
+    # The installer that made this launcher comes first: ~/.local/bin/td-install can be
+    # another one, that is not ours to replace
+    own_installer = installer_command_target()
+    own_installer = shlex.quote(own_installer) + " " if own_installer else ""
 
     # ── Template: note that {{ and }} escape literal braces in the f-string ──
     launcher_content = f'''#!/bin/bash
@@ -157,7 +161,7 @@ RUNNER_KIND="soda"
 case "$1" in
   install|update|uninstall|doctor|selftest|dpi|pip|codemeter)
     if [ "$1" = selftest ]; then export TD_SELFTEST_LAUNCHER="$0"; fi
-    for TD_INSTALL in "$HOME/.local/bin/td-install" "$(command -v td-install 2>/dev/null)" "${{TD_BASE_DIR%/}}/source/td-install"; do
+    for TD_INSTALL in {own_installer}"$HOME/.local/bin/td-install" "$(command -v td-install 2>/dev/null)" "${{TD_BASE_DIR%/}}/source/td-install"; do
         [ -n "$TD_INSTALL" ] && [ -x "$TD_INSTALL" ] && TD_PROG="touchdesigner" exec "$TD_INSTALL" "$@"
     done
     echo "touchdesigner: '$1' needs td-install, which was not found." >&2

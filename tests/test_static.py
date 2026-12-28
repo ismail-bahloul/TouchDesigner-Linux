@@ -1725,6 +1725,14 @@ def test_commands_remember_base_dir():
         check("td-install finds an install made in another folder", run(td_install) == f"BASE={base}")
         check("touchdesigner selftest finds it too", run(main, "selftest") == f"BASE={base}")
         check("TD_BASE_DIR in the environment still wins", run(main, "selftest", TD_BASE_DIR="/x") == "BASE=/x")
+        other = os.path.join(tmp, "home", ".local", "bin", "td-install")
+        os.makedirs(os.path.dirname(other))
+        with open(other, "w") as f:
+            f.write('#!/bin/bash\necho "another installer"\n')
+        os.chmod(other, 0o755)
+        check("another td-install in ~/.local/bin is not used", run(main, "selftest") == f"BASE={base}")
+        os.remove(target)
+        check("it is only used when ours is gone", run(main, "selftest") == "another installer")
         with open(main) as f:
             check("the launcher itself uses that folder", "it" in f.read().split("RUNNER_DIR=")[0].split("TD_BASE_DIR=")[1])
     finally:
