@@ -317,6 +317,11 @@ fi
 # distrobox starts here when the current folder is not in its container, and umu's
 # container cannot start from it
 case "$PWD" in /run/host/*) cd "$HOME" ;; esac
+# umu's default verb waits until nothing runs in the prefix anymore: a second project,
+# or TouchDesigner next to the CodeMeter runtime, would never open
+export PROTON_VERB="${PROTON_VERB:-run}"
+# That verb also adds an S: drive on /home
+export PROTON_SET_GAME_DRIVE="${PROTON_SET_GAME_DRIVE:-0}"
 exec umu-run "$@"
 """
 
@@ -409,7 +414,7 @@ def _tail(result, lines: int = 12) -> None:
 # ── Runner download ──────────────────────────────────────────────────────────
 
 
-def prefix_in_use() -> bool:
+def prefix_in_use(exe: bytes = b"touchdesigner.exe") -> bool:
     """True when a TouchDesigner of this prefix is running (replacing Proton would break it)."""
     from .wine import WINE_PREFIX
 
@@ -417,7 +422,7 @@ def prefix_in_use() -> bool:
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
-                if b"touchdesigner.exe" not in f.read().lower():
+                if exe not in f.read().lower():
                     continue
             with open(f"/proc/{pid}/environ", "rb") as f:
                 env = f.read().split(b"\0")
@@ -467,6 +472,9 @@ def install_proton_build() -> bool:
             error("Proton runner extraction failed: 'proton' script not found")
             return False
         safe_rm(previous)
+        if prefix_in_use(b"codemeter.exe"):  # stays after TouchDesigner is closed
+            write_relay_scripts()
+            _kill_prefix_processes()
         if os.path.isdir(RUNNER_DIR):
             os.rename(RUNNER_DIR, previous)
         try:

@@ -33,6 +33,12 @@ def run_install(args):
             )
         print()
 
+    # The Wine processes are stopped below, with the project that is open
+    from .cleanup import _is_running
+
+    if not args.dry_run and _is_running():
+        raise SystemExit(1)
+
     # Check prerequisites
     _check_prerequisites()
     _warn_low_disk()

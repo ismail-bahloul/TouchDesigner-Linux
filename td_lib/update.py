@@ -26,6 +26,12 @@ def run_update(args) -> None:
         error(f"TouchDesigner is not installed. Install it first: {install_command()}")
         raise SystemExit(1)
 
+    # The Wine processes are stopped below, with the project that is open
+    from .cleanup import _is_running
+
+    if _is_running():
+        raise SystemExit(1)
+
     # 1. Regenerate launcher
     from .launcher import create_launcher_script
 

@@ -1782,6 +1782,33 @@ def test_update_without_install():
         check("a clear error, and nothing is created", code == 1 and not made and "not installed" in err.getvalue())
 
 
+def test_running_touchdesigner_is_left_alone():
+    print("\n── Update and install while TouchDesigner runs ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import install, launcher, runner, update, wine
+    from td_lib.cli import parse_args
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "prefix", "drive_c"))
+        os.makedirs(os.path.join(tmp, "runner", "bin"))
+        open(os.path.join(tmp, "runner", "bin", "wine64"), "w").close()
+        for name, run in (("update", lambda: update.run_update(None)), ("install", lambda: install.run_install(parse_args(["--install"])))):
+            touched, err, code = [], io.StringIO(), 0
+            with mock.patch.multiple(wine, WINE_PREFIX=os.path.join(tmp, "prefix"), RUNNER_DIR=os.path.join(tmp, "runner")), \
+                    mock.patch.object(launcher, "create_launcher_script", lambda: touched.append(1)), \
+                    mock.patch.object(install, "_check_prerequisites", lambda: touched.append(1)), \
+                    mock.patch.object(runner, "prefix_in_use", lambda *a: True), \
+                    contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
+                try:
+                    run()
+                except BaseException as e:
+                    code = getattr(e, "code", repr(e))
+            check(f"{name} asks to close it first", code == 1 and not touched and "TouchDesigner is running" in err.getvalue())
+
+
 def test_menu_keys():
     print("\n── Menu keys ──")
     import pty
@@ -3730,6 +3757,14 @@ def test_proton11_runner():
                            cwd=tempfile.mkdtemp(dir=tmp), env={**os.environ, "HOME": "/"}, capture_output=True, text=True)
         check("relay leaves distrobox's /run/host folders", r.stdout == "/\n")
 
+        with open(os.path.join(tmp, "umu-run"), "w") as f:
+            f.write('#!/bin/sh\necho "$PROTON_VERB $PROTON_SET_GAME_DRIVE $*"\n')
+        os.chmod(f.name, 0o755)
+        relay_env = {k: v for k, v in os.environ.items() if not k.startswith("PROTON")}
+        r = subprocess.run(["bash", "-c", runner._RELAY_WINE64, "wine64", "a.exe", "b c"], capture_output=True, text=True,
+                           env={**relay_env, "PATH": tmp + ":" + os.environ["PATH"]})
+        check("relay does not wait for what already runs in the prefix", r.stdout == "run 0 a.exe b c\n")
+
         # ── Runner kind marker ──
         runner.RUNNER_MARKER = os.path.join(tmp, ".runner")
         check("no marker means soda (installs predating --runner)", runner.get_runner_kind() == "soda")
@@ -3943,10 +3978,10 @@ def test_proton11_runner():
             served[runner.PROTON_URL], runner.PROTON_SHA256 = good, sha(good)
 
             runner.find_umu = lambda: "/usr/bin/umu-run"
-            runner.prefix_in_use = lambda: True
+            runner.prefix_in_use = lambda *a: True
             quiet(runner.update_proton_runner)
             check("update while TouchDesigner runs: the build is not replaced", runner.installed_proton_version() == "DAW-GE-Proton11-6c")
-            runner.prefix_in_use = lambda: False
+            runner.prefix_in_use = lambda *a: False
             quiet(runner.update_proton_runner)
             check("update moves DAW-GE-Proton to touchdesigner-proton",
                   runner.installed_proton_version() == runner.PROTON_NAME and os.access(os.path.join(bin_dir, "wine64"), os.X_OK))
@@ -4213,6 +4248,7 @@ def main():
     test_commands_remember_base_dir()
     test_editor_preference()
     test_update_without_install()
+    test_running_touchdesigner_is_left_alone()
     test_menu_keys()
     test_default_apps_file()
     test_launcher_opens_project()

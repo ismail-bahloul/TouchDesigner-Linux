@@ -53,9 +53,13 @@ All notable changes to this project are documented here.
 - **Installing without a display (SSH) failed** after downloading the 3 GB of TouchDesigner.
 - **On Soda, opening `project.toe` deleted `project.toe.dir`** next to it, the folder `toeexpand` makes to
   put a project in git. The font fix now works on a copy.
+- **On Proton, opening a second project did nothing while the first one was open**, and TouchDesigner didn't
+  start next to the CodeMeter runtime.
 - **Deleting a Spectrum TOP closed TouchDesigner** with "Vulkan Device Error" on NVIDIA. Fixed on Proton.
 - **On Soda, the first start waited behind a "Wine Mono Installer" window.** TouchDesigner doesn't need Mono.
 - **Uninstalling while TouchDesigner was running** deleted its files under it. It now asks to close it first.
+- **`touchdesigner update` while TouchDesigner was running** closed it without saving on Soda. `update` and
+  `install` now ask to close it first.
 - **`touchdesigner update` with nothing installed** ended with a Python error.
 - **`touchdesigner update` replaced the text editor chosen in TouchDesigner's preferences.**
 - **`touchdesigner pip install` stopped after 10 minutes**, too short for torch on a slow connection.
