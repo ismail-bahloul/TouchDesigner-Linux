@@ -11,12 +11,15 @@ import threading
 from pathlib import Path
 
 from .utils import (
+    KEY_DOWN,
+    KEY_UP,
     TD_BASE_DIR,
     download_file,
     ensure_dir,
     error,
     info,
     install_command,
+    read_key,
     run_optional,
     safe_rm,
     success,
@@ -259,24 +262,18 @@ def select_version_interactive(versions: list[str]) -> str | None:
         termios.tcsetattr(fd, termios.TCSADRAIN, new)
 
         while True:
-            try:
-                key = sys.stdin.read(1)
-            except (EOFError, KeyboardInterrupt):
-                key = "\x03"
+            key = read_key()
 
             if key == "\x03":  # Ctrl+C
                 raise KeyboardInterrupt()
 
-            if key == "\x1b":
-                seq = ""
-                try:
-                    seq = sys.stdin.read(2)
-                except (EOFError, OSError):
-                    pass
-                if seq == "[A":  # Up
-                    cursor = (cursor - 1) % total
-                elif seq == "[B":  # Down
-                    cursor = (cursor + 1) % total
+            if key == "\x1b":  # Esc: skip
+                selected = None
+                break
+            if key == KEY_UP:
+                cursor = (cursor - 1) % total
+            elif key == KEY_DOWN:
+                cursor = (cursor + 1) % total
             elif key in ("\r", "\n"):  # Enter
                 if cursor == skip_idx:
                     selected = None

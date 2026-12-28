@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -92,6 +93,21 @@ def print_banner(version: str | None = None):
     )
     print(f"{Colors.gray}By Iswad{Colors.nc}")
     print(f"{Colors.dim}{hr}{Colors.nc}")
+
+
+KEY_UP, KEY_DOWN = "\x1b[A", "\x1b[B"
+
+
+def read_key() -> str:
+    """Wait for a key press: a character, an arrow (KEY_UP...) or a lone Esc. Ctrl+C when input ends."""
+    fd = sys.stdin.fileno()
+    try:
+        key = os.read(fd, 1)
+        while key[:1] == b"\x1b" and len(key) < 3 and select.select([fd], [], [], 0.05)[0]:
+            key += os.read(fd, 1)
+    except KeyboardInterrupt:
+        key = b""
+    return key.decode(errors="replace").replace("\x1bO", "\x1b[") or "\x03"
 
 
 def print_hr():

@@ -13,12 +13,15 @@ from .launcher import (
 )
 from .touchdesigner import discover_installed_versions
 from .utils import (
+    KEY_DOWN,
+    KEY_UP,
     TD_BASE_DIR,
     Colors,
     error,
     info,
     print_banner,
     print_hr,
+    read_key,
     safe_rm,
     success,
     warning,
@@ -35,6 +38,15 @@ DESKTOP_DIR = os.path.expanduser(
 APPLICATIONS_DIR = os.path.expanduser("~/.local/share/applications")
 MIME_ICON_DIR = os.path.expanduser("~/.local/share/icons/hicolor/scalable/mimetypes")
 MIME_DIR = os.path.expanduser("~/.local/share/mime/packages")
+
+
+def _is_running() -> bool:
+    from .runner import prefix_in_use
+
+    if prefix_in_use():
+        error("TouchDesigner is running. Save your work, close it, then try again.")
+        return True
+    return False
 
 
 # ── Uninstall single versions ───────────────────────────────────────────────
@@ -78,6 +90,8 @@ def uninstall_selected_versions(selected_roots: list[str]) -> int:
     """Remove selected TouchDesigner version directories.
     Returns the number of successfully removed versions."""
     removed = 0
+    if _is_running():
+        return removed
 
     for selected in selected_roots:
         root = version_root(selected)
@@ -214,6 +228,8 @@ def _remove_base_dir() -> None:
 
 def uninstall_everything() -> None:
     """Completely remove TouchDesigner, runner, prefix, launcher, desktop entries."""
+    if _is_running():
+        return
     if not keep_projects():
         error("Nothing was removed. Move your projects by hand, then try again.")
         return
@@ -446,26 +462,21 @@ def show_uninstall_menu() -> bool:
         termios.tcsetattr(fd, termios.TCSADRAIN, new)
 
         while True:
-            try:
-                key = sys.stdin.read(1)
-            except (EOFError, KeyboardInterrupt):
-                key = "\x03"
+            key = read_key()
 
             if key == "\x03":
                 info("\nUninstall cancelled")
                 sys.stdout.write("\033[?25h")
                 return False
 
-            if key == "\x1b":
-                seq = ""
-                try:
-                    seq = sys.stdin.read(2)
-                except (EOFError, OSError):
-                    pass
-                if seq == "[A":
-                    cursor = (cursor - 1) % total_opts
-                elif seq == "[B":
-                    cursor = (cursor + 1) % total_opts
+            if key in ("0", "\x1b"):  # Back
+                break
+            if key.isdigit() and int(key) < total_opts:
+                cursor = int(key) - 1
+            elif key == KEY_UP:
+                cursor = (cursor - 1) % total_opts
+            elif key == KEY_DOWN:
+                cursor = (cursor + 1) % total_opts
             elif key in ("\r", "\n"):
                 typ = options[cursor][0]
                 if typ == "cancel":

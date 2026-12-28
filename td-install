@@ -131,7 +131,10 @@ def main():
 
     # Handle --patch-toe standalone mode
     if args.patch_toe:
-        run_patch_toe(args.patch_toe)
+        from td_lib.patches import patch_one_project
+
+        if not patch_one_project(args.patch_toe):
+            sys.exit(1)
         return
 
     # Handle --pip standalone mode
@@ -214,7 +217,7 @@ def _show_menu(args):
     import tty
 
     from td_lib.distro import detect_distro
-    from td_lib.utils import Colors, print_banner, print_hr
+    from td_lib.utils import KEY_DOWN, KEY_UP, Colors, print_banner, print_hr, read_key
 
     if sys.stdout.isatty():
         print("\033[2J\033[H", end="")  # clear screen (like bash's `clear`)
@@ -350,26 +353,21 @@ def _show_menu(args):
         termios.tcsetattr(fd, termios.TCSADRAIN, new)
 
         while True:
-            try:
-                key = sys.stdin.read(1)
-            except (EOFError, KeyboardInterrupt):
-                key = "\x03"
+            key = read_key()
 
             if key == "\x03":  # Ctrl+C
                 print()
                 print("Exiting...")
                 sys.exit(0)
 
-            if key == "\x1b":
-                seq = ""
-                try:
-                    seq = sys.stdin.read(2)
-                except (EOFError, OSError):
-                    pass
-                if seq == "[A":  # Up
-                    cursor = (cursor - 1) % len(options)
-                elif seq == "[B":  # Down
-                    cursor = (cursor + 1) % len(options)
+            if key in ("0", "\x1b"):  # Exit, like Enter on the last line
+                cursor, key = 3, "\n"
+            elif key in ("1", "2", "3"):
+                cursor, key = int(key) - 1, "\n"
+            if key == KEY_UP:
+                cursor = (cursor - 1) % len(options)
+            elif key == KEY_DOWN:
+                cursor = (cursor + 1) % len(options)
             elif key in ("\r", "\n"):  # Enter
                 if cursor == 3:  # Exit
                     print()
@@ -390,162 +388,6 @@ def _show_menu(args):
         sys.stdout.write("\033[?25h")  # Show cursor
         sys.stdout.flush()
     print()
-
-
-def run_patch_toe(file_path: str) -> None:
-    """Apply wine_ui_fixes.tox to a single .toe file (--patch-toe)."""
-    from td_lib.utils import TD_BASE_DIR, ensure_dir, error, info, install_command
-    from td_lib.wine import RUNNER_DIR, WINE_PREFIX
-
-    file_path = os.path.expanduser(file_path)
-    if not os.path.isfile(file_path):
-        error(f"File not found: {file_path}")
-        sys.exit(1)
-
-    runner_bin = os.path.join(RUNNER_DIR, "bin")
-    if not os.path.isdir(runner_bin):
-        error(f"TouchDesigner Wine environment not found. Install it first: {install_command()}")
-        sys.exit(1)
-
-    # Find toeexpand and toecollapse
-    drive_c = os.path.join(WINE_PREFIX, "drive_c")
-    toeexpand = None
-    toecollapse = None
-    for root, dirs, files in os.walk(drive_c):
-        for f in files:
-            if f.lower() == "toeexpand.exe":
-                toeexpand = os.path.join(root, f)
-            elif f.lower() == "toecollapse.exe":
-                toecollapse = os.path.join(root, f)
-
-    if not toeexpand or not toecollapse:
-        error("toeexpand/toecollapse not found in Wine prefix.")
-        sys.exit(1)
-
-    # Find fix file
-    fix_file = os.path.join(TD_BASE_DIR, "wine_ui_fixes.tox")
-    if not os.path.isfile(fix_file):
-        from td_lib.desktop import install_font_fix
-
-        fix_file = install_font_fix()
-        if not fix_file:
-            error("wine_ui_fixes.tox not found. Cannot patch.")
-            sys.exit(1)
-
-    # Run patch using Wine's toeexpand/toecollapse. Soda executes the .exe
-    # directly (binfmt); the Proton runner has no such path, so go through its
-    # wine64 relay (-> umu-run).
-    from td_lib.runner import RUNNER_PROTON11, get_runner_kind
-
-    wine_cmd = (
-        [os.path.join(runner_bin, "wine64")]
-        if get_runner_kind() == RUNNER_PROTON11
-        else []
-    )
-    import shutil
-    import subprocess
-    import tempfile
-
-    fix_tmpdir = tempfile.mkdtemp(prefix="td_fix_")
-    try:
-        fix_copy = os.path.join(fix_tmpdir, "fix.tox")
-        shutil.copy2(fix_file, fix_copy)
-
-        env = os.environ.copy()
-        env["WINEPREFIX"] = WINE_PREFIX
-        env["PATH"] = f"{runner_bin}:{env.get('PATH', '')}"
-
-        # Expand the fix file to get entries
-        subprocess.run(
-            wine_cmd + [toeexpand, f"z:{fix_copy}"],
-            env=env,
-            capture_output=True,
-            timeout=30,
-        )
-
-        fix_entries = []
-        toc_file = f"{fix_copy}.toc"
-        if os.path.isfile(toc_file):
-            with open(toc_file) as f:
-                for line in f:
-                    line = line.strip()
-                    if line and not line.startswith("#") and line != ".build":
-                        fix_entries.append(line)
-
-        # Backup original .toe
-        backup_dir = os.path.join(TD_BASE_DIR, "backups")
-        ensure_dir(backup_dir)
-        unique_name = file_path.replace("/", "_") + ".bak"
-        shutil.copy2(file_path, os.path.join(backup_dir, unique_name))
-
-        # Expand target .toe
-        wine_path = f"z:{file_path}"
-        subprocess.run(
-            wine_cmd + [toeexpand, wine_path],
-            env=env,
-            capture_output=True,
-            timeout=30,
-        )
-
-        toe_dir = f"{file_path}.dir"
-        if os.path.isdir(toe_dir):
-            # Merge fix
-            subprocess.run(
-                wine_cmd + [toeexpand, f"z:{fix_copy}"],
-                env=env,
-                capture_output=True,
-                timeout=30,
-            )
-            fix_dir = f"{fix_copy}.dir"
-            if os.path.isdir(fix_dir):
-                for item in os.listdir(fix_dir):
-                    src = os.path.join(fix_dir, item)
-                    dst = os.path.join(toe_dir, item)
-                    # Replace (not merge) so re-patching fully refreshes the fix
-                    if os.path.lexists(dst):
-                        if os.path.isdir(dst) and not os.path.islink(dst):
-                            shutil.rmtree(dst, ignore_errors=True)
-                        else:
-                            os.remove(dst)
-                    # The expanded .tox holds files (wine_ui_fixes.n/.parm/...)
-                    # next to the wine_ui_fixes/ directory
-                    if os.path.isdir(src):
-                        shutil.copytree(src, dst, dirs_exist_ok=True)
-                    else:
-                        shutil.copy2(src, dst)
-
-            # Add fix entries to .toc (drop stale ones from a previous
-            # injection first, else duplicate entries corrupt the collapse)
-            toe_toc = f"{file_path}.toc"
-            with open(toe_toc) as f:
-                toc_lines = [ln for ln in f if "wine_ui_fixes" not in ln]
-            with open(toe_toc, "w") as f:
-                f.writelines(toc_lines)
-            with open(toe_toc, "a") as f:
-                for entry in fix_entries:
-                    f.write(f"{entry}\n")
-
-            # Collapse back
-            subprocess.run(
-                wine_cmd + [toecollapse, wine_path],
-                env=env,
-                capture_output=True,
-                timeout=30,
-            )
-
-            # Cleanup expanded files
-            if os.path.isdir(toe_dir):
-                shutil.rmtree(toe_dir)
-            if os.path.isfile(toe_toc):
-                os.remove(toe_toc)
-
-            info(f"Patched: {file_path}")
-        else:
-            error(f"Failed to expand {file_path}")
-            sys.exit(1)
-    finally:
-        if os.path.isdir(fix_tmpdir):
-            shutil.rmtree(fix_tmpdir)
 
 
 if __name__ == "__main__":

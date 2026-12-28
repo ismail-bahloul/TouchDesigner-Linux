@@ -1729,6 +1729,37 @@ def test_commands_remember_base_dir():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_menu_keys():
+    print("\n── Menu keys ──")
+    import pty
+    import tty
+
+    from td_lib import cleanup
+    from td_lib.utils import KEY_DOWN, KEY_UP, read_key
+
+    main, sub = pty.openpty()
+    tty.setcbreak(sub)
+    saved, stdin = cleanup._is_running, sys.stdin
+    try:
+        sys.stdin = os.fdopen(sub, "r")
+        for name, typed, want in (("arrow up", b"\x1b[A", KEY_UP), ("arrow down", b"\x1bOB", KEY_DOWN), ("Esc alone does not wait", b"\x1b", "\x1b"),
+                                  ("a letter", b"q", "q")):
+            os.write(main, typed)
+            check(name, read_key() == want)
+        os.close(main)
+        check("a closed terminal ends the menu", _reads_end(read_key))
+    finally:
+        sys.stdin = stdin
+        cleanup._is_running = saved
+
+
+def _reads_end(read_key) -> bool:
+    try:
+        return read_key() == "\x03"
+    except OSError:
+        return False
+
+
 def test_default_apps_file():
     print("\n── mimeapps.list ──")
     from td_lib.desktop import _add_default_apps
@@ -1771,7 +1802,7 @@ def test_launcher_opens_project():
         put(os.path.join(runner, "bin", "wine64"), f"""#!/bin/bash
 f="${{2#z:}}"
 case "$1" in
-  *toeexpand.exe) mkdir "$f.dir"; [ "${{f%.toe}}" = "$f" ] || cp "$f" "$f.dir/body"; grep -q fix "$f" && mkdir "$f.dir/wine_ui_fixes" && echo wine_ui_fixes > "$f.toc"; touch "$f.toc";;
+  *toeexpand.exe) mkdir "$f.dir"; [ "${{f%.toe}}" = "$f" ] || grep -v 'wine_ui\|^fix' "$f" > "$f.dir/body"; grep -q fix "$f" && mkdir "$f.dir/wine_ui_fixes" && echo wine_ui_fixes > "$f.toc"; touch "$f.toc";;
   *toecollapse.exe) [ -n "$NO_COLLAPSE" ] || {{ cat "$f.dir/body"; grep wine_ui "$f.toc"; echo fix; }} > "$f.new" && [ -s "$f.new" ] && mv "$f.new" "$f";;
   *TouchDesigner.exe) echo "ARG=$2 PY=$PYTHONPATH" > {log};;
 esac
@@ -1815,6 +1846,22 @@ exit 0
         with open(inside) as f:
             check("update: projects on C: get the fix", "wine_ui_fixes" in f.read())
         check("update: project.toe.dir is not touched", os.path.isfile(inside + ".dir/mine"))
+
+        with mock.patch.multiple(patches, WINE_PREFIX=prefix, RUNNER_DIR=runner, TD_BASE_DIR=base,
+                                 wine_path=lambda p: p), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            put(project, "project\n")
+            here = os.getcwd()
+            os.chdir(shows)
+            try:
+                first, again = patches.patch_one_project("show.toe"), patches.patch_one_project("show.toe")
+            finally:
+                os.chdir(here)
+            missing = patches.patch_one_project("/nope.toe")
+        with open(project) as f:
+            text = f.read()
+        check("--patch-toe: works with a relative path, and again", first and again and text.count("wine_ui_fixes") == 1)
+        check("--patch-toe: the original is in backups", any(n.endswith("show.toe.bak") for n in os.listdir(os.path.join(base, "backups"))))
+        check("--patch-toe: a missing file is an error", not missing)
 
 
 def test_launcher_container_shim():
@@ -3513,7 +3560,7 @@ def test_windows_tool_paths():
           out == ["C:\\Program Files\\TD 1\\bin\\toeexpand.exe", "Z:\\opt\\td\\x.exe"])
     check("pip and --patch-toe use wine_path",
           "wine_path(python_exe)" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "td_lib", "pip.py")).read()
-          and "wine_path(args[0])" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "td_lib", "patches.py")).read())
+          and "wine_path(tool)" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "td_lib", "patches.py")).read())
 
 
 def test_pip_picks_newest_td():
@@ -4111,6 +4158,7 @@ def main():
     test_headless_auto_detect()
     test_launcher_script()
     test_commands_remember_base_dir()
+    test_menu_keys()
     test_default_apps_file()
     test_launcher_opens_project()
     test_launcher_container_shim()

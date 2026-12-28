@@ -52,6 +52,8 @@ All notable changes to this project are documented here.
 - **Installing without a display (SSH) failed** after downloading the 3 GB of TouchDesigner.
 - **On Soda, opening `project.toe` deleted `project.toe.dir`** next to it, the folder `toeexpand` makes to
   put a project in git. The font fix now works on a copy.
+- **Uninstalling while TouchDesigner was running** deleted its files under it. It now asks to close it first.
+- **In the menus, the numbers did nothing and Esc froze** until two more keys were pressed.
 - **`touchdesigner project.toe` with a relative path**, and pip packages when `PYTHONPATH` is already set
   on Linux (ROS, Houdini...).
 - **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
