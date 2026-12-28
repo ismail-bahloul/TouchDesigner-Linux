@@ -1729,6 +1729,26 @@ def test_commands_remember_base_dir():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_update_without_install():
+    print("\n── Update with nothing installed ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import launcher, update, wine
+
+    with tempfile.TemporaryDirectory() as tmp:
+        made, err, code = [], io.StringIO(), 0
+        with mock.patch.multiple(wine, WINE_PREFIX=os.path.join(tmp, "prefix"), RUNNER_DIR=os.path.join(tmp, "runner")), \
+                mock.patch.object(launcher, "create_launcher_script", lambda: made.append(1)), \
+                contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
+            try:
+                update.run_update(None)
+            except SystemExit as e:
+                code = e.code
+        check("a clear error, and nothing is created", code == 1 and not made and "not installed" in err.getvalue())
+
+
 def test_menu_keys():
     print("\n── Menu keys ──")
     import pty
@@ -4158,6 +4178,7 @@ def main():
     test_headless_auto_detect()
     test_launcher_script()
     test_commands_remember_base_dir()
+    test_update_without_install()
     test_menu_keys()
     test_default_apps_file()
     test_launcher_opens_project()

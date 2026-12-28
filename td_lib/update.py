@@ -1,9 +1,10 @@
 """Update workflow: launcher, winetricks, DXVK, font fix, icons."""
 
+import os
 import sys
 
 from . import __version__
-from .utils import info, print_banner, success
+from .utils import error, info, install_command, print_banner, success
 
 
 def run_update(args) -> None:
@@ -16,6 +17,14 @@ def run_update(args) -> None:
     from .runner import RUNNER_PROTON11, get_runner_kind, needs_font_fix, update_proton_runner
 
     proton = get_runner_kind() == RUNNER_PROTON11
+    from .wine import RUNNER_DIR, WINE_PREFIX
+
+    # A missing Proton is downloaded again below, Soda is not
+    if not os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")) or not (
+        proton or os.path.isfile(os.path.join(RUNNER_DIR, "bin", "wine64"))
+    ):
+        error(f"TouchDesigner is not installed. Install it first: {install_command()}")
+        raise SystemExit(1)
 
     # 1. Regenerate launcher
     from .launcher import create_launcher_script
