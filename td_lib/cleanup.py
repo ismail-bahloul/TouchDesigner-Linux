@@ -245,7 +245,7 @@ def uninstall_everything() -> None:
 
     # Remove the `touchdesigner` command symlink (only if it is ours)
     td_cmd = os.path.expanduser("~/.local/bin/touchdesigner")
-    if os.path.islink(td_cmd) and os.path.realpath(td_cmd) == LAUNCHER_PATH:
+    if os.path.islink(td_cmd) and os.path.realpath(td_cmd) == os.path.realpath(LAUNCHER_PATH):
         safe_rm(td_cmd)
         success(f"Command removed: {td_cmd}")
 

@@ -78,8 +78,12 @@ def patch_toe_projects_in_drive() -> None:
         for toe_path in toe_files:
             try:
                 toe_name = os.path.basename(toe_path)
-                toe_dir = f"{toe_path}.dir"
-                toe_toc = f"{toe_path}.toc"
+                # Work on a copy: "project.toe.dir" next to a project can be the
+                # user's own (expanded with toeexpand, to put it in git)
+                toe_copy = os.path.join(fix_tmp, "project.toe")
+                toe_dir = f"{toe_copy}.dir"
+                toe_toc = f"{toe_copy}.toc"
+                shutil.copyfile(toe_path, toe_copy)
 
                 # Detect TD version from parent directory
                 version_label = ""
@@ -96,7 +100,7 @@ def patch_toe_projects_in_drive() -> None:
                 shutil.rmtree(toe_dir, ignore_errors=True)
                 safe_rm(toe_toc)
 
-                _wine_run([toeexpand, f"z:{toe_path}"], timeout=60)
+                _wine_run([toeexpand, f"z:{toe_copy}"], timeout=60)
 
                 needs_patch = True
                 if os.path.isdir(toe_dir):
@@ -118,7 +122,7 @@ def patch_toe_projects_in_drive() -> None:
                 shutil.copy2(toe_path, os.path.join(backup_dir, unique_name))
 
                 # Expand target
-                _wine_run([toeexpand, f"z:{toe_path}"], timeout=60)
+                _wine_run([toeexpand, f"z:{toe_copy}"], timeout=60)
 
                 if os.path.isdir(toe_dir):
                     # Merge fix
@@ -140,13 +144,17 @@ def patch_toe_projects_in_drive() -> None:
                             f.write(f"{entry}\n")
 
                     # Collapse back
-                    _wine_run([toecollapse, f"z:{toe_path}"], timeout=60)
+                    os.remove(toe_copy)
+                    _wine_run([toecollapse, f"z:{toe_copy}"], timeout=60)
+                    if os.path.isfile(toe_copy) and os.path.getsize(toe_copy):
+                        shutil.copyfile(toe_copy, toe_path)
+                        patched += 1
+                    else:
+                        skipped += 1
 
                     # Cleanup expanded files
                     shutil.rmtree(toe_dir, ignore_errors=True)
                     safe_rm(toe_toc)
-
-                    patched += 1
                 else:
                     skipped += 1
 

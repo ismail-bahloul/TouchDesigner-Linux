@@ -1729,6 +1729,81 @@ def test_commands_remember_base_dir():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_launcher_opens_project():
+    """Soda: the font fix is added without touching the files next to the project"""
+    print("\n── Launcher: opening a project ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import launcher, patches
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base, shows = os.path.join(tmp, "base"), os.path.join(tmp, "my shows")
+        prefix, runner = os.path.join(base, "prefix"), os.path.join(base, "runner")
+        td_bin = os.path.join(prefix, "drive_c", "Program Files", "TouchDesigner 2025.1", "bin")
+        log = os.path.join(tmp, "log")
+
+        def put(path, text="x"):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+
+        for exe in ("TouchDesigner.exe", "toeexpand.exe", "toecollapse.exe"):
+            put(os.path.join(td_bin, exe))
+        put(os.path.join(base, "wine_ui_fixes.tox"), "fix")
+        put(os.path.join(prefix, ".td_initialized"))
+        # wine64: a stand-in for TD's two tools, and notes how TouchDesigner is started
+        put(os.path.join(runner, "bin", "wine64"), f"""#!/bin/bash
+f="${{2#z:}}"
+case "$1" in
+  *toeexpand.exe) mkdir "$f.dir"; [ "${{f%.toe}}" = "$f" ] || cp "$f" "$f.dir/body"; grep -q fix "$f" && mkdir "$f.dir/wine_ui_fixes" && echo wine_ui_fixes > "$f.toc"; touch "$f.toc";;
+  *toecollapse.exe) [ -n "$NO_COLLAPSE" ] || {{ cat "$f.dir/body"; grep wine_ui "$f.toc"; echo fix; }} > "$f.new" && [ -s "$f.new" ] && mv "$f.new" "$f";;
+  *TouchDesigner.exe) echo "ARG=$2 PY=$PYTHONPATH" > {log};;
+esac
+exit 0
+""")
+        project = os.path.join(shows, "show.toe")
+        own = [os.path.join(shows, "show.toe.dir", "mine"), os.path.join(shows, "show.toe.toc")]
+        env = {k: v for k, v in os.environ.items() if k not in ("TD_BASE_DIR", "PYTHONPATH", "DISTROBOX_ENTER_PATH")}
+        main = os.path.join(tmp, "launch")
+        with mock.patch.multiple(launcher, LAUNCHER_PATH=main, TD_COMMAND=os.path.join(tmp, "touchdesigner"),
+                                 TD_BASE_DIR=base, create_installer_command=lambda: None), contextlib.redirect_stdout(io.StringIO()):
+            launcher.create_launcher_script()
+
+        def start(arg, **extra):
+            put(project, "project\n")
+            for path in own:
+                put(path)
+            subprocess.run(["bash", main, arg], cwd=shows, env={**env, **extra}, capture_output=True, timeout=60)
+            with open(log) as f, open(project) as g:
+                return f.read().strip(), g.read()
+
+        site = "C:/users/steamuser/AppData/Roaming/Python/Python311/site-packages"
+        started, text = start(project)
+        check("the font fix is added to the project", "wine_ui_fixes" in text and text.startswith("project"))
+        check("project.toe.dir and .toc next to it are not touched", all(os.path.isfile(p) for p in own))
+        check("a path with a space is passed whole", started == f"ARG=z:{project} PY={site}")
+        check("a relative path is passed in full", start("show.toe")[0] == started)
+        check("a file:// link works", start("file://" + project.replace(" ", "%20"))[0] == started)
+        check("a rebuild that fails keeps the project", start(project, NO_COLLAPSE="1")[1] == "project\n")
+        check("Linux Python paths are not passed to TouchDesigner", start(project, PYTHONPATH="/opt/ros/lib:/x")[0] == started)
+        check("Windows Python paths are", start(project, PYTHONPATH="Z:/libs")[0].endswith(f"PY=Z:/libs;{site}"))
+        check("no temporary file is left", not [n for n in os.listdir("/tmp") if n.startswith("td_patch_toe.")])
+
+        # The same during an install or an update, for the projects inside C:
+        inside = os.path.join(prefix, "drive_c", "shows", "in.toe")
+        put(inside, "project\n")
+        put(inside + ".dir/mine")
+        with mock.patch.multiple(patches, WINE_PREFIX=prefix, RUNNER_DIR=runner, TD_BASE_DIR=base,
+                                 wine_path=lambda p: p), contextlib.redirect_stdout(io.StringIO()):
+            patches.patch_toe_projects_in_drive()
+        with open(inside) as f:
+            check("update: projects on C: get the fix", "wine_ui_fixes" in f.read())
+        check("update: project.toe.dir is not touched", os.path.isfile(inside + ".dir/mine"))
+
+
 def test_launcher_container_shim():
     print("\n\u2500\u2500 Launcher container shim \u2500\u2500")
     from td_lib.launcher import LAUNCHER_PATH, TD_COMMAND, create_launcher_script
@@ -4023,6 +4098,7 @@ def main():
     test_headless_auto_detect()
     test_launcher_script()
     test_commands_remember_base_dir()
+    test_launcher_opens_project()
     test_launcher_container_shim()
     test_touchdesigner_command()
     test_installer_command()

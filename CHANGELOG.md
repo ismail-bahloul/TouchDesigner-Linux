@@ -49,6 +49,10 @@ All notable changes to this project are documented here.
 - **Running the installer again could delete the install**, projects and license included, when Wine
   didn't start. The old prefix is now kept next to the new one.
 - **Installing without a display (SSH) failed** after downloading the 3 GB of TouchDesigner.
+- **On Soda, opening `project.toe` deleted `project.toe.dir`** next to it, the folder `toeexpand` makes to
+  put a project in git. The font fix now works on a copy.
+- **`touchdesigner project.toe` with a relative path**, and pip packages when `PYTHONPATH` is already set
+  on Linux (ROS, Houdini...).
 - **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
   minutes. The installer now says why and how to fix it. Seen on CachyOS after a boost update.
 - **`touchdesigner` did not find an install made with `TD_BASE_DIR`**, except in container mode. The

@@ -311,7 +311,12 @@ WINE_BIN="$(dirname "$WINE64_BIN")"
 export WAYLAND_DISPLAY=""
 export __GL_YIELD="USLEEP"
 export KMP_AFFINITY="disabled"  # Fixes Intel OpenMP (torch) under Wine TkG
-export PYTHONPATH="${{PYTHONPATH:+${{PYTHONPATH}}:}}C:/users/steamuser/AppData/Roaming/Python/Python311/site-packages"
+# TouchDesigner's Python is a Windows one: Linux paths (ROS, Houdini...) would only break it
+case "${{PYTHONPATH:-}}" in
+    [A-Za-z]:[/\\\\]*) PYTHONPATH="$PYTHONPATH;" ;;
+    *) PYTHONPATH="" ;;
+esac
+export PYTHONPATH="${{PYTHONPATH}}C:/users/steamuser/AppData/Roaming/Python/Python311/site-packages"
 
 find_touchdesigner_exe() {{
     find "$WINE_PREFIX/drive_c" -type f -iname 'TouchDesigner.exe' 2>/dev/null | sort -V | tail -n 1
@@ -359,6 +364,8 @@ if [ -n "$1" ]; then
         INPUT_PATH="${{INPUT_PATH#file://}}"
         INPUT_PATH="$(python3 -c "import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))" "$INPUT_PATH" 2>/dev/null || echo "$INPUT_PATH")"
     fi
+    # Wine does not know which folder a relative path starts from
+    [[ "$INPUT_PATH" != /* ]] && [ -e "$INPUT_PATH" ] && INPUT_PATH="$PWD/$INPUT_PATH"
     WINE_PATH="z:${{INPUT_PATH//\\/\\\\\\\\}}"
     EXTRA_ARGS=("$WINE_PATH")
 fi
@@ -390,14 +397,16 @@ fp_tree() {{
 check_and_patch_toe() {{
     local TOE_PATH="$1"
     [ -f "$TOE_PATH" ] || return 0
-    local TOE_BASE TOE_DIR DIR_PATH TOC_PATH WINE_TOE
-    TOE_BASE="$(basename "$TOE_PATH")"
-    TOE_DIR="$(dirname "$TOE_PATH")"
-    DIR_PATH="$TOE_DIR/${{TOE_BASE}}.dir"
-    TOC_PATH="$TOE_DIR/${{TOE_BASE}}.toc"
-    WINE_TOE="z:${{TOE_PATH//\\/\\\\\\\\}}"
+    # Work on a copy: "project.toe.dir" next to a project can be the user's own
+    # (expanded with toeexpand, to put it in git)
+    local WORK TOE_COPY DIR_PATH TOC_PATH WINE_TOE
+    WORK="$(mktemp -d "/tmp/td_patch_toe.XXXXXX" 2>/dev/null)" || return 0
+    TOE_COPY="$WORK/project.toe"
+    DIR_PATH="$TOE_COPY.dir"
+    TOC_PATH="$TOE_COPY.toc"
+    WINE_TOE="z:${{TOE_COPY//\\/\\\\\\\\}}"
+    cp -f "$TOE_PATH" "$TOE_COPY" 2>/dev/null || {{ rm -rf "$WORK"; return 0; }}
 
-    rm -rf "$DIR_PATH" "$TOC_PATH" 2>/dev/null || true
     WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_EXPAND_W" "$WINE_TOE" >/dev/null 2>&1 || true
     local NEEDS_PATCH=false
     if [ -n "$FIX_FP" ]; then
@@ -434,14 +443,20 @@ check_and_patch_toe() {{
             for entry in "${{FIX_ENTRIES[@]}}"; do
                 echo "$entry" >> "$TOC_PATH"
             done
+            rm -f "$TOE_COPY"
             WINEPREFIX="$WINE_PREFIX" "$WINE64_BIN" "$TOE_COLLAPSE_W" "$WINE_TOE" >/dev/null 2>&1 || true
+            if [ -s "$TOE_COPY" ]; then
+                cp -f "$TOE_COPY" "$TOE_PATH" 2>/dev/null || true
+            else
+                notify_warn "font fix: failed to rebuild $TOE_PATH (text may not render)"
+            fi
         else
             # Surface patch failures instead of staying silent (broken fonts
             # with no trace)
             notify_warn "font fix: failed to expand $TOE_PATH (text may not render)"
         fi
-        rm -rf "$DIR_PATH" "$TOC_PATH" 2>/dev/null || true
     fi
+    rm -rf "$WORK"
 }}
 
 if [ -z "$NO_PATCH" ] && [ -f "$TOE_EXPAND" ] && [ -f "$TOE_COLLAPSE" ] && [ -f "$FIX_FILE" ]; then
@@ -609,7 +624,7 @@ exec "$WINE64_BIN" "$TOUCHDESIGNER_EXE" "${{EXTRA_ARGS[@]}}"
     # The launcher is symlink-safe: nothing depends on $0 beyond the
     # container re-exec (the symlink path exists in the shared home too).
     # Never clobber a file that is not our own symlink.
-    if os.path.lexists(TD_COMMAND) and os.path.realpath(TD_COMMAND) != LAUNCHER_PATH:
+    if os.path.lexists(TD_COMMAND) and os.path.realpath(TD_COMMAND) != os.path.realpath(LAUNCHER_PATH):
         warning(f"Not overwriting {TD_COMMAND} (exists and is not our launcher)")
     else:
         try:
