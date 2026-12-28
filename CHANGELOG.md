@@ -27,7 +27,7 @@ All notable changes to this project are documented here.
   `install`, `update` and `uninstall` work. Coming from an older package, run
   `touchdesigner install` once: your license and settings are kept.
 - **Container mode installs Proton too.**
-- Existing Soda installs stay on Soda.
+- **Soda is now the old runner.** Existing installs keep working on it, but it only gets fixes for serious bugs.
 - **Installing on Proton is faster.** 70 MB of fonts instead of 600, with the same text on screen. The
   slowest ones download in the background.
 - **The first start is faster** on systems that have the Noto Sans CJK fonts: about 40 seconds instead

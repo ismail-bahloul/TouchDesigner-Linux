@@ -112,3 +112,6 @@ def run_update(args) -> None:
     print()
     success("Update Complete")
     info("TouchDesigner components are up to date!")
+    if not proton:
+        info("You are on the old Soda runner: it only gets fixes for serious bugs now. How to move to Proton:")
+        info("  https://github.com/ismail-bahloul/TouchDesigner-Linux/blob/main/docs/runners.md#touchdesigner-proton-the-default-runner")

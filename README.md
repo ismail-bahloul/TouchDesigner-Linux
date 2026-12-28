@@ -56,8 +56,8 @@ creates the `touchdesigner-linux` container for you. See
 limitations.
 
 **Runner:** new installs use [touchdesigner-proton](https://github.com/ismail-bahloul/touchdesigner-proton),
-GE-Proton with the fixes TouchDesigner needs. Existing Soda installs stay on Soda, and
-`bash -s -- --runner soda` still installs it. See
+GE-Proton with the fixes TouchDesigner needs. Existing Soda installs keep working
+on Soda, but it only gets fixes for serious bugs now (`bash -s -- --runner soda` still installs it). See
 [docs/runners.md](docs/runners.md#touchdesigner-proton-the-default-runner) for what works and what
 doesn't.
 

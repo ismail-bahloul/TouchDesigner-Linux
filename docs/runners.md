@@ -102,7 +102,9 @@ the first version of this runner, DAW-GE-Proton11-6c with some files swapped aft
   installs the old runner.
 - **You installed with `--runner proton11`:** `touchdesigner update` moves you to the new build.
   The prefix and the license stay.
-- **You are on Soda:** nothing changes, see the trade-offs below.
+- **You are on Soda:** it keeps working, but it only gets fixes for serious bugs now. Moving to Proton needs a
+  new install: deactivate your key in TouchDesigner's Key Manager, then run `touchdesigner uninstall` (projects
+  saved on its `C:` drive are moved to `~/TouchDesigner-projects`) and `touchdesigner install`.
 - **In a container:** the same, `--container` installs Proton too.
 
 Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the Steam Linux Runtime
