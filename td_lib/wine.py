@@ -1,5 +1,6 @@
 """Wine runner download, prefix setup, winetricks, and DXVK installation."""
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -130,25 +131,49 @@ def download_soda_runner() -> None:
 # ── Wine prefix ──────────────────────────────────────────────────────────────
 
 
+@contextlib.contextmanager
+def broken_prefix_aside():
+    """Keep a prefix that does not start while a new one is made: it may hold projects and the license.
+
+    The old one is put back if the new one cannot be made.
+    """
+    aside, n = f"{WINE_PREFIX}.broken", 1
+    while os.path.lexists(aside):
+        n += 1
+        aside = f"{WINE_PREFIX}.broken-{n}"
+    warning("The existing Wine prefix does not start, making a new one...")
+    os.rename(WINE_PREFIX, aside)
+    made = False
+    try:
+        yield
+        made = os.path.isdir(os.path.join(WINE_PREFIX, "drive_c"))
+    finally:
+        if made:
+            warning(f"The old prefix is kept in {aside}")
+            info("Your projects and your license are in its drive_c. Delete it once you don't need it.")
+        else:
+            safe_rm(WINE_PREFIX)
+            os.rename(aside, WINE_PREFIX)
+
+
 def setup_wine_prefix(headless: bool = False) -> None:
     """Initialize the Wine prefix (Windows environment)."""
-    drive_c = os.path.join(WINE_PREFIX, "drive_c")
-
-    if os.path.isdir(drive_c):
-        # Test if prefix is functional
+    if os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")):
         env = _wine_env()
-        result = subprocess.run(
-            [env["wine64"], "cmd", "/c", "exit"],
-            env=env["env"],
-            capture_output=True,
-        )
-        if result.returncode == 0:
-            success("Wine prefix already initialized")
-            return
+        for _ in range(2):  # a stuck wineserver is enough to make the first try fail
+            result = subprocess.run([env["wine64"], "cmd", "/c", "exit"], env=env["env"], capture_output=True)
+            if result.returncode == 0:
+                success("Wine prefix already initialized")
+                return
+            _kill_wineserver()
+        with broken_prefix_aside():
+            _create_wine_prefix(headless)
+    else:
+        _create_wine_prefix(headless)
 
-        warning("Existing Wine prefix looks broken, recreating...")
-        _kill_wineserver()
-        safe_rm(WINE_PREFIX)
+
+def _create_wine_prefix(headless: bool) -> None:
+    drive_c = os.path.join(WINE_PREFIX, "drive_c")
 
     if headless:
         # Headless wineboot often works (SSH/CI) and winetricks needs a

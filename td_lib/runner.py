@@ -504,18 +504,25 @@ def _kill_prefix_processes() -> None:
 
 
 def setup_proton_prefix() -> None:
+    from .wine import WINE_PREFIX, broken_prefix_aside
+
+    if os.path.isdir(os.path.join(WINE_PREFIX, "drive_c")):
+        for _ in range(2):  # a stuck wineserver is enough to make the first try fail
+            result = _relay(["cmd", "/c", "exit"], timeout=600)
+            if result is not None and result.returncode == 0:
+                success("Wine prefix already initialized")
+                return
+            _kill_prefix_processes()
+        with broken_prefix_aside():
+            _create_proton_prefix()
+    else:
+        _create_proton_prefix()
+
+
+def _create_proton_prefix() -> None:
     from .wine import WINE_PREFIX
 
     drive_c = os.path.join(WINE_PREFIX, "drive_c")
-    if os.path.isdir(drive_c):
-        result = _relay(["cmd", "/c", "exit"], timeout=600)
-        if result is not None and result.returncode == 0:
-            success("Wine prefix already initialized")
-            return
-        warning("Existing Wine prefix looks broken, recreating...")
-        _kill_prefix_processes()
-        safe_rm(WINE_PREFIX)
-
     info("Initializing the Proton prefix...")
     info("The first run downloads the Steam Linux Runtime (a few hundred MB): this can take several minutes.")
     ensure_dir(WINE_PREFIX)

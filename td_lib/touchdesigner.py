@@ -383,6 +383,27 @@ def _keep_derivative_license():
             safe_rm(bak_dir)
 
 
+@contextlib.contextmanager
+def _no_display_needed(wine: dict):
+    """Let Windows programs start without a display (install over SSH).
+
+    Wine cannot make any window there, even a hidden one, and the installer stops.
+    """
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        yield
+        return
+
+    def reg(*args: str) -> None:
+        subprocess.run([wine["wine64"], "reg", args[0], r"HKCU\Software\Wine\Drivers", "/v", "Graphics", *args[1:], "/f"],
+                       env=wine["env"], capture_output=True)
+
+    reg("add", "/d", "null")
+    try:
+        yield
+    finally:
+        reg("delete")
+
+
 def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
     """Run TouchDesigner's own (Inno Setup) installer silently in the prefix.
 
@@ -401,7 +422,7 @@ def _install_with_setup_in_wine(setup_exe: str, install_dir: str) -> bool:
 
     win_dir = "C:\\Program Files\\" + os.path.basename(install_dir)
     info("Running TouchDesigner's own installer silently in Wine: a few minutes, with no window")
-    with _keep_derivative_license():
+    with _keep_derivative_license(), _no_display_needed(wine):
         result = _run_with_progress(
             [wine["wine64"], setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
              "/SP-", f"/DIR={win_dir}"],

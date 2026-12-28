@@ -1,5 +1,6 @@
 """Cleanup and uninstall workflows."""
 
+import fnmatch
 import os
 import shutil
 import subprocess
@@ -130,25 +131,39 @@ def _has_projects(folder: str) -> bool:
     )
 
 
+# Folders of C: that belong to Windows and to programs, not to the user
+SYSTEM_FOLDERS = {"windows", "program files", "program files (x86)", "programdata", "users"}
+
+
+def _projects_in(folder: str, skip: set[str]) -> list[str]:
+    """Names in ``folder`` that hold projects: whole folders, or projects lying there."""
+    found = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        path = os.path.join(folder, name)
+        # Links point outside the prefix (or to a folder already listed)
+        if name.lower() in skip or os.path.islink(path):
+            continue
+        if os.path.isdir(path):
+            if _has_projects(path):
+                found.append(name)
+        elif name.lower().endswith((".toe", ".tox")) and name != "wine_ui_fixes.tox":
+            found.append(name)
+    return found
+
+
 def keep_projects() -> bool:
     """Move the projects saved inside the prefix to the home, before it is deleted.
 
     TouchDesigner saves on C:'s Desktop by default. Whole folders are moved (Desktop,
     Documents...) so the media next to a project comes along. False if a move failed.
     """
-    users = os.path.join(WINE_PREFIX, "drive_c", "users")
-    found = []
+    drive_c = os.path.join(WINE_PREFIX, "drive_c")
+    users = os.path.join(drive_c, "users")
+    found = [("C", name, os.path.join(drive_c, name)) for name in _projects_in(drive_c, SYSTEM_FOLDERS)]
     for user in sorted(os.listdir(users)) if os.path.isdir(users) else []:
         home = os.path.join(users, user)
-        if os.path.islink(home) or not os.path.isdir(home):
-            continue
-        for name in sorted(os.listdir(home)):
-            folder = os.path.join(home, name)
-            # Links point outside the prefix (or to a folder already listed)
-            if name == "AppData" or os.path.islink(folder) or not os.path.isdir(folder):
-                continue
-            if _has_projects(folder):
-                found.append((user, name, folder))
+        if not os.path.islink(home):
+            found += [(user, name, os.path.join(home, name)) for name in _projects_in(home, {"appdata"})]
     if not found:
         return True
 
@@ -166,6 +181,35 @@ def keep_projects() -> bool:
         return False
     success(f"Projects saved inside the install were moved to {dest}")
     return True
+
+
+# What the installer and the launcher put in TD_BASE_DIR
+OUR_FILES = (
+    "prefix", "prefix.broken*", "runner", "runner.new", "runner.old", "source", "source-tmp", "source.tar.gz",
+    "umu", "umu.tar*", "logs", "backups", "tmp", "winetricks*", "lucon.ttf*", "wine_ui_fixes.tox",
+    "TouchDesigner.svg", "toe.svg", "tox.svg", "proton11.env", "proton11.user.env", ".runner",
+    ".container-mode", ".Xauthority", ".dxvk-version", ".newproject_fix_stamp", "selftest-*",
+    "TD-Proton*.tar.*", "soda-runner.tar.xz*", "dxvk.tar.gz*", "nvidia-video-effects-*.exe*", "nvidia-ar-sdk-*.exe*",
+)
+
+
+def _remove_base_dir() -> None:
+    """Remove the install, but not what someone else keeps in the same folder.
+
+    TD_BASE_DIR can be any folder, a disk with other files on it for example.
+    """
+    if TD_BASE_DIR == os.path.expanduser("~/.local/share/touchdesigner-linux"):
+        safe_rm(TD_BASE_DIR)
+    else:
+        for name in os.listdir(TD_BASE_DIR):
+            if any(fnmatch.fnmatchcase(name, pattern) for pattern in OUR_FILES):
+                safe_rm(os.path.join(TD_BASE_DIR, name))
+        left = sorted(os.listdir(TD_BASE_DIR))
+        if left:
+            info(f"Kept {TD_BASE_DIR}, it has other files: {', '.join(left[:5])}{'...' if len(left) > 5 else ''}")
+        elif not os.path.ismount(TD_BASE_DIR):
+            os.rmdir(TD_BASE_DIR)
+    success("Wine prefix and runner removed")
 
 
 def uninstall_everything() -> None:
@@ -191,8 +235,7 @@ def uninstall_everything() -> None:
 
     info("Removing Wine prefix and runner...")
     if os.path.isdir(TD_BASE_DIR):
-        safe_rm(TD_BASE_DIR)
-        success("Wine prefix and runner removed")
+        _remove_base_dir()
 
     info("Removing launcher script...")
     for path in [LAUNCHER_PATH, os.path.expanduser("~/launch-touchdesigner.sh")]:

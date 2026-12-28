@@ -44,6 +44,11 @@ All notable changes to this project are documented here.
 
 - **Uninstalling everything deleted the projects saved inside the install.** TouchDesigner saves on
   its own `C:` Desktop by default. They are now moved to `~/TouchDesigner-projects` first.
+- **Uninstalling everything deleted the whole `TD_BASE_DIR` folder**, even with other files in it. Only
+  what the installer made is removed now.
+- **Running the installer again could delete the install**, projects and license included, when Wine
+  didn't start. The old prefix is now kept next to the new one.
+- **Installing without a display (SSH) failed** after downloading the 3 GB of TouchDesigner.
 - **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
   minutes. The installer now says why and how to fix it. Seen on CachyOS after a boost update.
 - **`touchdesigner` did not find an install made with `TD_BASE_DIR`**, except in container mode. The

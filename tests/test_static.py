@@ -2812,6 +2812,17 @@ echo overwritten > "{prefix}/drive_c/ProgramData/Derivative/license.dat"
         check("installer: an Inno Setup 7 exe is installed by running it in Wine", ok and "wine64 " in calls)
         check("installer: Inno Setup 7 is not unpacked with 7z first", "7z x" not in calls and "innoextract" not in calls)
         check("installer: silent flags and versioned /DIR", "/VERYSILENT" in calls and "/DIR=C:\\Program Files\\TouchDesigner 2025.33500" in calls)
+        saved_display = {k: os.environ.pop(k) for k in ("DISPLAY", "WAYLAND_DISPLAY") if k in os.environ}
+        try:
+            _, without = install("TouchDesigner.inno7.exe", "2025.33501")
+            os.environ["DISPLAY"] = ":0"
+            _, with_display = install("TouchDesigner.inno7.exe", "2025.33502")
+        finally:
+            os.environ.pop("DISPLAY", None)
+            os.environ.update(saved_display)
+        order = [without.find(s) for s in ("reg add", "/VERYSILENT", "reg delete")]
+        check("installer: no display, Wine does without one for the setup only", -1 not in order and order == sorted(order))
+        check("installer: with a display, nothing special", "reg " not in with_display)
         check("installer: no shortcuts in the real desktop menu", "winemenubuilder.exe=d" in calls and "mscoree=" in calls)
         check("installer: the license survives the Windows installer", open(os.path.join(lic_dir, "license.dat")).read() == "my key")
 
@@ -3273,11 +3284,108 @@ def test_uninstall_keeps_projects():
             put(user, "Documents", "b.toe")
             with contextlib.redirect_stdout(io.StringIO()):
                 cleanup.keep_projects()
+            root = cleanup.WINE_PREFIX
+            put(user, "loose.toe")
+            put(root, "drive_c", "Shows", "tour", "live.toe")
+            put(root, "drive_c", "Program Files", "TouchDesigner", "Samples", "demo.toe")
+            put(root, "drive_c", "root.tox")
+            with contextlib.redirect_stdout(io.StringIO()):
+                cleanup.keep_projects()
+            third = dest + "-3"
+            check("projects anywhere on C: are moved", os.path.isfile(os.path.join(third, "steamuser", "loose.toe"))
+                  and os.path.isfile(os.path.join(third, "C", "Shows", "tour", "live.toe")) and os.path.isfile(os.path.join(third, "C", "root.tox")))
+            check("programs are not taken for projects", sorted(os.listdir(os.path.join(third, "C"))) == ["Shows", "root.tox"])
             check("an older folder is not overwritten", os.path.isfile(os.path.join(dest + "-2", "steamuser", "Documents", "b.toe")))
         finally:
             cleanup.WINE_PREFIX = saved
             if home is not None:
                 os.environ["HOME"] = home
+
+
+def test_uninstall_keeps_other_files():
+    """A custom TD_BASE_DIR can hold files that are not ours"""
+    print("\n── Uninstall in a folder with other files ──")
+    import contextlib
+    import io
+
+    from td_lib import cleanup
+
+    saved, home = cleanup.TD_BASE_DIR, os.environ.get("HOME")
+
+    def uninstall(base, *names):
+        for name in names:
+            os.makedirs(os.path.dirname(os.path.join(base, name)), exist_ok=True)
+            open(os.path.join(base, name), "w").close()
+        cleanup.TD_BASE_DIR = base
+        with contextlib.redirect_stdout(io.StringIO()):
+            cleanup._remove_base_dir()
+
+    ours = ["prefix/drive_c/a", "prefix.broken/drive_c/a", "runner/proton", "umu/umu-run", "lucon.ttf", ".runner",
+            "proton11.env", "nvidia-ar-sdk-ampere.exe.part", "backups/x/y"]
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.environ["HOME"] = tmp
+            disk = os.path.join(tmp, "disk")
+            uninstall(disk, *ours, "photos/a.jpg", "show.toe")
+            check("custom folder: only our files are removed", sorted(os.listdir(disk)) == ["photos", "show.toe"])
+            own = os.path.join(tmp, "own")
+            uninstall(own, *ours)
+            check("custom folder: removed when nothing else is in it", not os.path.exists(own))
+            default = os.path.join(tmp, ".local", "share", "touchdesigner-linux")
+            uninstall(default, *ours, "leftover")
+            check("default folder: removed whole", not os.path.exists(default))
+        finally:
+            cleanup.TD_BASE_DIR = saved
+            if home is not None:
+                os.environ["HOME"] = home
+
+
+def test_broken_prefix_is_kept():
+    """A prefix that does not start is not deleted: it holds projects and the license"""
+    print("\n── Prefix that does not start ──")
+    import contextlib
+    import io
+    import subprocess as sp
+
+    from td_lib import runner, wine
+
+    saved = (wine.WINE_PREFIX, runner._relay, runner._kill_prefix_processes, wine.subprocess.run, wine._kill_wineserver)
+    with tempfile.TemporaryDirectory() as tmp:
+        prefix = wine.WINE_PREFIX = os.path.join(tmp, "prefix")
+        project = os.path.join("drive_c", "show.toe")
+        fails = {"start": 0, "create": False}
+
+        def run(args, **_):
+            if "wineboot" in args:
+                if not fails["create"]:
+                    os.makedirs(os.path.join(prefix, "drive_c"), exist_ok=True)
+                return sp.CompletedProcess(args, int(fails["create"]), "", "")
+            fails["start"] -= 1
+            return sp.CompletedProcess(args, int(fails["start"] >= 0), "", "")
+
+        def setup(function, start, create=False):
+            shutil.rmtree(tmp, ignore_errors=True)
+            os.makedirs(os.path.join(prefix, "drive_c"))
+            open(os.path.join(prefix, project), "w").close()
+            fails.update(start=start, create=create)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    function()
+                except SystemExit:
+                    pass
+            return sorted(p for p in ("prefix", "prefix.broken") if os.path.isfile(os.path.join(tmp, p, project)))
+
+        try:
+            runner._relay = lambda args, timeout: run(args)
+            wine.subprocess.run = run
+            runner._kill_prefix_processes = wine._kill_wineserver = lambda: None
+            for name, function in (("Proton", runner.setup_proton_prefix), ("Soda", lambda: wine.setup_wine_prefix(headless=True))):
+                check(f"{name}: a first failed start changes nothing", setup(function, 1) == ["prefix"])
+                check(f"{name}: a broken prefix is kept aside", setup(function, 9) == ["prefix.broken"]
+                      and os.path.isdir(os.path.join(prefix, "drive_c")))
+                check(f"{name}: it is put back when no new one can be made", setup(function, 9, True) == ["prefix"])
+        finally:
+            wine.WINE_PREFIX, runner._relay, runner._kill_prefix_processes, wine.subprocess.run, wine._kill_wineserver = saved
 
 
 def test_windows_tool_paths():
@@ -3935,6 +4043,8 @@ def main():
     test_install_keeps_user_installer()
     test_uninstall_one_version()
     test_uninstall_keeps_projects()
+    test_uninstall_keeps_other_files()
+    test_broken_prefix_is_kept()
     test_ci_tests_the_proposed_code()
     test_install_sh_sync()
     test_self_update()
