@@ -68,6 +68,7 @@ def _read_os_release() -> str:
 def _check_container():
     info("Container mode:")
     from .container import (
+        DISTROBOX_INSTALL,
         CONTAINER_NAME,
         container_exists,
         find_backend,
@@ -84,7 +85,7 @@ def _check_container():
     distrobox = find_distrobox()
     if not distrobox:
         print("  distrobox: not installed (container mode unavailable)")
-        print("  Install: curl -sSL https://distrobox.it/install | sh")
+        print(f"  Install: {DISTROBOX_INSTALL}")
     else:
         print(f"  distrobox: {distrobox}")
         print(f"  backend:   {find_backend() or 'none - install podman or docker'}")

@@ -47,6 +47,9 @@ NVIDIA_DISABLED = os.environ.get("TD_CONTAINER_NO_NVIDIA") == "1"
 # signal (also used by distrobox's own init scripts).
 _INSIDE_VAR = "DISTROBOX_ENTER_PATH"
 
+# distrobox's own installer, in the home folder (no sudo)
+DISTROBOX_INSTALL = "curl -sSL https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix ~/.local"
+
 # Remembers that an install was done inside the container. Written at the end
 # of a container install and read by td-install on the host, which then
 # re-enters the container by itself (no --container to remember) and can
@@ -206,7 +209,7 @@ def create_container(name: str = CONTAINER_NAME, image: str = CONTAINER_IMAGE) -
     distrobox = find_distrobox()
     if not distrobox:
         error("Container mode needs distrobox, which is not installed.")
-        info("Install it: curl -sSL https://distrobox.it/install | sh")
+        info(f"Install it: {DISTROBOX_INSTALL}")
         info("Or via your package manager (package name: distrobox).")
         return False
     if not find_backend():
@@ -371,7 +374,7 @@ def bootstrap_container(recreate: bool = False) -> int:
     distrobox = find_distrobox()
     if not distrobox:
         error("Container mode needs distrobox, which is not installed.")
-        info("Install it: curl -sSL https://distrobox.it/install | sh")
+        info(f"Install it: {DISTROBOX_INSTALL}")
         info("Or via your package manager (package name: distrobox).")
         return 1
     if not find_backend():

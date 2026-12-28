@@ -11,7 +11,7 @@ echo ""
 # Check distrobox
 if ! command -v distrobox &>/dev/null; then
     echo "Distrobox not found. Install it first:"
-    echo "  curl -sSL https://distrobox.it/install | sh"
+    echo "  curl -sSL https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix ~/.local"
     exit 1
 fi
 

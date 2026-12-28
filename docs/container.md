@@ -34,7 +34,7 @@ touchdesigner install --container
 ## Requirements
 
 - `distrobox` (package `distrobox` on most distros, or
-  `curl -sSL https://distrobox.it/install | sh`)
+  `curl -sSL https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix ~/.local`)
 - `podman` (recommended, rootless) or `docker`
 
 ## Usage
