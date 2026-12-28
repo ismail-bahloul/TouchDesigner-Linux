@@ -97,6 +97,9 @@ def _wine_env() -> dict:
 
     runner_bin = os.path.dirname(wine64)
     env = os.environ.copy()
+    # TouchDesigner's Python is a Windows one: it would load Linux packages from there (ROS...)
+    for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE"):
+        env.pop(name, None)
     env.update(
         {
             "WINEPREFIX": WINE_PREFIX,
@@ -131,13 +134,18 @@ def run_pip(pip_args: list[str]) -> int:
 
     # Verify pip is available in TD's Python
     wine = _wine_env()
-    check_result = subprocess.run(
-        [wine["wine64"], wine_path(python_exe), "-m", "pip", "--version"],
-        env=wine["env"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    try:
+        check_result = subprocess.run(
+            [wine["wine64"], wine_path(python_exe), "-m", "pip", "--version"],
+            env=wine["env"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=600,  # Proton may download its runtime first
+        )
+    except subprocess.TimeoutExpired:
+        error("TouchDesigner's Python did not answer.")
+        return 1
     if check_result.returncode != 0:
         error("pip is not available in TouchDesigner's Python environment.")
         info("This TouchDesigner version may not ship with pip.")
@@ -172,12 +180,8 @@ def run_pip(pip_args: list[str]) -> int:
         result = subprocess.run(
             cmd,
             env=wine["env"],
-            capture_output=False,  # Let pip output through to the terminal
-            timeout=600,  # 10 min for potentially large downloads
+            # No time limit: torch is gigabytes, and pip shows its progress
         )
-    except subprocess.TimeoutExpired:
-        error("pip command timed out after 10 minutes.")
-        return 1
     except FileNotFoundError:
         error(
             f"wine64 not found at {wine['wine64']}. "

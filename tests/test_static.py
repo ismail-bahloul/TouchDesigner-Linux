@@ -1729,6 +1729,37 @@ def test_commands_remember_base_dir():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_editor_preference():
+    print("\n── Text editor preference ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import editor, pip
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pref = os.path.join(tmp, "pref.txt")
+
+        def after(text):
+            with open(pref, "w") as f:
+                f.write(text)
+            with mock.patch.object(editor, "_pref_path", lambda: pref), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                editor._apply_pref()
+            with open(pref) as f:
+                return f.read()
+
+        ours = f"dats.texteditor\t{editor.PREF_VALUE}\n"
+        check("set when there is none", after("a\t1\n") == "a\t1\n" + ours and after("dats.texteditor\t\na\t1\n") == ours + "a\t1\n")
+        check("Notepad is replaced", after("dats.texteditor\tnotepad.exe\n") == ours)
+        mine = "dats.texteditor\tC:/Tools/code.exe\na\t1\n"
+        check("the user's own editor is kept", after(mine) == mine)
+
+    with mock.patch.dict(os.environ, PYTHONPATH="/opt/ros", PYTHONHOME="/usr"), mock.patch.object(pip, "_find_wine64", lambda: "/x/wine64"):
+        env = pip._wine_env()["env"]
+    check("pip does not get the Linux Python paths", "PYTHONPATH" not in env and "PYTHONHOME" not in env)
+
+
 def test_update_without_install():
     print("\n── Update with nothing installed ──")
     import contextlib
@@ -4178,6 +4209,7 @@ def main():
     test_headless_auto_detect()
     test_launcher_script()
     test_commands_remember_base_dir()
+    test_editor_preference()
     test_update_without_install()
     test_menu_keys()
     test_default_apps_file()

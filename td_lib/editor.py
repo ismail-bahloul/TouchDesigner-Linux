@@ -96,18 +96,24 @@ def _apply_pref() -> bool:
         # Read existing pref if it exists
         lines = []
         found = False
+        kept = ""  # an editor chosen by the user in TouchDesigner's preferences
         sep = "\t"  # TD uses tab separator in pref.txt
         if os.path.isfile(pref_path):
             with open(pref_path, "r", encoding="utf-8", errors="replace") as f:
                 for line in f:
                     stripped = line.strip()
-                    if stripped.startswith(PREF_KEY + sep) or stripped.startswith(
-                        PREF_KEY + "="
-                    ):
-                        lines.append(f"{PREF_KEY}{sep}{PREF_VALUE}\n")
+                    if stripped == PREF_KEY or stripped.startswith((PREF_KEY + sep, PREF_KEY + "=")):
+                        value = stripped[len(PREF_KEY) + 1:].strip().strip('"')
+                        if value and value != PREF_VALUE and "notepad" not in value.lower():
+                            kept = value
+                        lines.append(line if kept else f"{PREF_KEY}{sep}{PREF_VALUE}\n")
                         found = True
                     else:
                         lines.append(line)
+
+        if kept:
+            info(f"Keeping your text editor: {kept}")
+            return True
 
         # If key wasn't found, add it
         if not found:

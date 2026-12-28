@@ -54,9 +54,11 @@ All notable changes to this project are documented here.
   put a project in git. The font fix now works on a copy.
 - **Uninstalling while TouchDesigner was running** deleted its files under it. It now asks to close it first.
 - **`touchdesigner update` with nothing installed** ended with a Python error.
+- **`touchdesigner update` replaced the text editor chosen in TouchDesigner's preferences.**
+- **`touchdesigner pip install` stopped after 10 minutes**, too short for torch on a slow connection.
 - **In the menus, the numbers did nothing and Esc froze** until two more keys were pressed.
 - **`touchdesigner project.toe` with a relative path**, and pip packages when `PYTHONPATH` is already set
-  on Linux (ROS, Houdini...).
+  on Linux (ROS, Houdini...), in TouchDesigner and in `touchdesigner pip`.
 - **A broken `innoextract` was reported as "installer too new"**, and the install silently took 40
   minutes. The installer now says why and how to fix it. Seen on CachyOS after a boost update.
 - **`touchdesigner` did not find an install made with `TD_BASE_DIR`**, except in container mode. The

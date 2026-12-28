@@ -316,6 +316,7 @@ case "${{PYTHONPATH:-}}" in
     [A-Za-z]:[/\\\\]*) PYTHONPATH="$PYTHONPATH;" ;;
     *) PYTHONPATH="" ;;
 esac
+unset PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE
 export PYTHONPATH="${{PYTHONPATH}}C:/users/steamuser/AppData/Roaming/Python/Python311/site-packages"
 
 find_touchdesigner_exe() {{
