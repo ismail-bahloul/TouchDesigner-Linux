@@ -24,7 +24,7 @@
 | Engine COMP | ⚠️ | ❌ on Soda: the background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process. ✅ on Proton (TOP and CHOP data come back live), on NVIDIA and AMD, see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
 | Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on Proton (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
 | Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on Proton |
-| Audio Stream Out CHOP | ⚠️ | Change the port: the default one (554) is reserved on Linux and gives "Unknown error starting server". The server starts on 8554. Receiving the stream is not tested |
+| Audio Stream Out CHOP | ⚠️ | Change the port: the default one (554) is reserved on Linux and gives "Unknown error starting server". On 8554 the server starts and the sound is received |
 | Screen Grab TOP | ⚠️ | Works in an X11 session. On Wayland the image is black, because Wayland does not let X11 programs read the screen |
 | WebRender TOP | ⚠️ | ❌ on Soda: web pages do not render (no errors thrown). ✅ on Proton (pages, https, WebGL), with **Use Shared Texture** on or off |
 | Movie File In TOP | ✅ | Tested on Proton, same picture as ffmpeg: H.264, H.265, AV1, VP8, VP9, ProRes, HAP, HAP Q, CineForm, MJPEG, MPEG-2, Animation (qtrle), Theora and GIF. DNxHD / DNxHR and animated WebP don't open because TouchDesigner has no decoder for them, not a Linux problem. For `.ogv` files, rename them to `.ogg` |
