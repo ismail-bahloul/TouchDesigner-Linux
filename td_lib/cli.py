@@ -109,6 +109,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     opts.add_argument(
+        "--nvidia-ar",
+        dest="nvidia_ar",
+        action="store_true",
+        help="Also download NVIDIA's AR SDK (~1.3 GB) used by the Face Track / Body Track CHOPs",
+    )
+    opts.add_argument(
         "--no-self-update",
         dest="no_self_update",
         action="store_true",

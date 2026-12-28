@@ -86,6 +86,21 @@ _COMPUTE_CAP_TO_ARCH = {"7.5": "turing", "8.6": "ampere", "8.9": "ada", "12.0": 
 VFX_DIR_REL = os.path.join("drive_c", "Program Files", "NVIDIA Corporation", "NVIDIA Video Effects")
 VFX_WIN_PATH = r"C:\Program Files\NVIDIA Corporation\NVIDIA Video Effects"
 
+# NVIDIA AR SDK runtime (Face Track / Body Track CHOPs), same source and rules.
+# TouchDesigner asks for this exact version and looks for it in this folder.
+AR_VERSION = "0.8.7"
+AR_URL = (
+    "https://international.download.nvidia.com/Windows/broadcast/sdk/AR/"
+    "nvidia_ar_sdk_installer_v{version}_{arch}.exe"
+)
+AR_SHA256 = {
+    "turing": "ffa722db0f0d8191bdce928194487c41f8cd223bcd663262d8f3c54770b59a42",
+    "ampere": "2d237da124116a7f4d7b9ed95623a26eaafb6a99b692a6e4c2b41e143f2fd633",
+    "ada": "0e2e1110065ed58b9c4a844c674fe5f50ed5fe37a0d170bd229a4bbc48861ca5",
+    "blackwell": "db73b7259efb57736651d26a643e7982132b734b63d9376cdbdd1ee3df7a847c",
+}
+AR_DIR_REL = os.path.join("drive_c", "Program Files", "NVIDIA Corporation", "NVIDIA AR SDK")
+
 
 # ── Runner kind marker ───────────────────────────────────────────────────────
 
@@ -680,49 +695,50 @@ def nvidia_compute_cap() -> str | None:
 
 
 def vfx_arch_for_compute_cap(compute_cap: str | None) -> str | None:
-    """Map a compute capability to the NVIDIA Video Effects installer, or None."""
+    """Map a compute capability to the NVIDIA SDK installers' GPU generation, or None."""
     return _COMPUTE_CAP_TO_ARCH.get((compute_cap or "").strip())
 
 
-def install_nvidia_vfx_sdk() -> bool:
-    """Download NVIDIA's Video Effects SDK runtime and unpack it into the prefix."""
+def _install_nvidia_sdk(
+    name: str, version: str, url: str, checksums: dict[str, str], dir_rel: str, dll: str, size: str
+) -> bool:
+    """Download one of NVIDIA's SDK runtimes and unpack it into the prefix."""
     from .wine import WINE_PREFIX
 
     arch = vfx_arch_for_compute_cap(nvidia_compute_cap())
     if not arch:
-        warning("Your GPU is not covered by the NVIDIA Video Effects SDK (needs an RTX 20 series or newer); skipping")
+        warning(f"Your GPU is not covered by the {name} (needs an RTX 20 series or newer); skipping")
         return False
-    target = os.path.join(WINE_PREFIX, VFX_DIR_REL)
-    if os.path.isfile(os.path.join(target, "NVVideoEffects.dll")):
-        success("NVIDIA Video Effects SDK already installed")
+    target = os.path.join(WINE_PREFIX, dir_rel)
+    if os.path.isfile(os.path.join(target, dll)):
+        success(f"{name} already installed")
         return True
     if not shutil.which("7z"):
-        warning("7z is needed to unpack the NVIDIA Video Effects SDK; skipping")
+        warning(f"7z is needed to unpack the {name}; skipping")
         return False
 
-    expected = VFX_SHA256.get(arch, "")
+    expected = checksums.get(arch, "")
     if not expected:
         # verify_checksum() treats an empty hash as "nothing to check"
-        error(f"No pinned checksum for the {arch} NVIDIA Video Effects SDK; refusing to download it")
+        error(f"No pinned checksum for the {arch} {name}; refusing to download it")
         return False
-    url = VFX_URL.format(version=VFX_VERSION, arch=arch)
-    info(f"Downloading the NVIDIA Video Effects SDK {VFX_VERSION} for {arch} (~770 MB)...")
-    installer = os.path.join(TD_BASE_DIR, f"nvidia-vfx-{arch}.exe")
-    if not download_file(url, installer, "NVIDIA Video Effects SDK", timeout=60):
-        warning("Could not download the NVIDIA Video Effects SDK; skipping")
+    info(f"Downloading the {name} {version} for {arch} ({size})...")
+    installer = os.path.join(TD_BASE_DIR, f"{os.path.basename(dir_rel).lower().replace(' ', '-')}-{arch}.exe")
+    if not download_file(url.format(version=version, arch=arch), installer, name, timeout=60):
+        warning(f"Could not download the {name}; skipping")
         safe_rm(installer)
         return False
     if not verify_checksum(installer, expected):
-        error("NVIDIA Video Effects SDK checksum mismatch; not installing it")
+        error(f"{name} checksum mismatch; not installing it")
         safe_rm(installer)
         return False
 
-    # Extract next to the final location so the last step is a rename, not a 1.2 GB copy
+    # Extract next to the final location so the last step is a rename, not a copy
     parent = os.path.dirname(target)
     ensure_dir(parent)
-    staging = tempfile.mkdtemp(prefix=".vfx-", dir=parent)
+    staging = tempfile.mkdtemp(prefix=".nvsdk-", dir=parent)
     try:
-        info("Unpacking the NVIDIA Video Effects SDK...")
+        info(f"Unpacking the {name}...")
         subprocess.run(
             ["7z", "x", installer, f"-o{staging}", "-y"],
             check=True,
@@ -731,42 +747,59 @@ def install_nvidia_vfx_sdk() -> bool:
         # The NSIS installer's own plumbing is not part of the SDK
         safe_rm(os.path.join(staging, "$PLUGINSDIR"))
         safe_rm(os.path.join(staging, "uninstall.exe.nsis"))
-        if not os.path.isfile(os.path.join(staging, "NVVideoEffects.dll")):
-            raise RuntimeError("NVVideoEffects.dll not found in the installer")
+        if not os.path.isfile(os.path.join(staging, dll)):
+            raise RuntimeError(f"{dll} not found in the installer")
         if os.path.isdir(target):
             safe_rm(target)
         os.replace(staging, target)
         os.chmod(target, 0o755)  # mkdtemp() creates it 0700
     except (subprocess.CalledProcessError, RuntimeError, OSError) as e:
-        warning(f"Could not unpack the NVIDIA Video Effects SDK: {e}")
+        warning(f"Could not unpack the {name}: {e}")
         safe_rm(staging)
         return False
     finally:
         safe_rm(installer)
-    success("NVIDIA Video Effects SDK installed")
+    success(f"{name} installed")
     return True
 
 
-def install_nvidia_extras(vfx: bool | None, interactive: bool) -> None:
-    """NVIDIA TOP support. ``vfx``: True = install the SDK, False = skip, None = ask."""
+def install_nvidia_vfx_sdk() -> bool:
+    """Video Effects SDK: Background / Denoise / Upscaler TOPs."""
+    return _install_nvidia_sdk(
+        "NVIDIA Video Effects SDK", VFX_VERSION, VFX_URL, VFX_SHA256, VFX_DIR_REL, "NVVideoEffects.dll", "~770 MB"
+    )
+
+
+def install_nvidia_ar_sdk() -> bool:
+    """AR SDK: Face Track / Body Track CHOPs."""
+    return _install_nvidia_sdk(
+        "NVIDIA AR SDK", AR_VERSION, AR_URL, AR_SHA256, AR_DIR_REL, "nvARPose.dll", "~1.3 GB"
+    )
+
+
+def install_nvidia_extras(vfx: bool | None, interactive: bool, ar: bool | None = None) -> None:
+    """NVIDIA SDKs for some nodes. For each one: True = install, False = skip, None = ask."""
     if not nvidia_driver_works():
-        info("No working NVIDIA driver detected: skipping the NVIDIA Video Effects SDK")
+        info("No working NVIDIA driver detected: skipping the NVIDIA SDKs")
         return
-    if vfx is None:
-        if not interactive:
-            info("NVIDIA Background / Denoise / Upscaler TOPs need NVIDIA's Video Effects SDK (~770 MB).")
-            info("  Add it later with: touchdesigner install --nvidia-vfx")
-            return
-        try:
-            answer = input(
-                "Download NVIDIA's Video Effects SDK (~770 MB) for the NVIDIA Background / Denoise / Upscaler TOPs? [y/N] "
-            ).strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return
-        vfx = answer in ("y", "yes")
-    if vfx:
-        install_nvidia_vfx_sdk()
+    for wanted, name, size, nodes, flag, install in (
+        (vfx, "Video Effects SDK", "~770 MB", "NVIDIA Background / Denoise / Upscaler TOPs",
+         "--nvidia-vfx", install_nvidia_vfx_sdk),
+        (ar, "AR SDK", "~1.3 GB", "Face Track / Body Track CHOPs", "--nvidia-ar", install_nvidia_ar_sdk),
+    ):
+        if wanted is None:
+            if not interactive:
+                info(f"The {nodes} need NVIDIA's {name} ({size}).")
+                info(f"  Add it later with: touchdesigner install {flag}")
+                continue
+            try:
+                answer = input(f"Download NVIDIA's {name} ({size}) for the {nodes}? [y/N] ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
+            wanted = answer in ("y", "yes")
+        if wanted:
+            install()
 
 
 def update_proton_runner() -> None:

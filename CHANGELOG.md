@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [2.0.0beta] - not released yet
 
+### Added
+
+- **Face Track and Body Track CHOPs work on Proton**, on an RTX card. They need NVIDIA's AR SDK, on Windows
+  too: `touchdesigner install --nvidia-ar` downloads it (~1.3 GB).
+
 ### Changed
 
 - **New installs run on Proton**, with

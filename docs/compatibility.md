@@ -19,10 +19,13 @@
 | VST3 | ✅ | Tested on Proton: an effect and a synth both give sound, and the plugin window opens |
 | Touch In / Out TOP | ✅ | Tested on Proton between two TOPs on the same machine |
 | NVIDIA TOPs (Background, Denoise, Upscaler, RTX Video) | ⚠️ | ❌ on Soda: CUDA/TensorRT fail to initialise. ✅ on Proton (patched nvcuda + NVIDIA Video Effects SDK), see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
+| Face Track / Body Track CHOPs | ⚠️ | ✅ on Proton on an RTX card, with NVIDIA's AR SDK: `touchdesigner install --nvidia-ar`. Tested on a photo, not on a live camera yet. ❌ on Soda, like the other TensorRT nodes |
 | NVIDIA Flow / Flex TOPs | ⚠️ | ❌ on Soda. ✅ on Proton on an NVIDIA GPU: it installs patched DXVK, dxvk-nvapi and Wine builds for the D3D11 / Vulkan sharing both use, see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
 | Engine COMP | ⚠️ | ❌ on Soda: the background process may start (PID assigned), but the IPC bridge fails to initialize. Workaround: move your logic into a Base or Container COMP to run within the main process. ✅ on Proton (TOP and CHOP data come back live), on NVIDIA and AMD, see [docs/runners.md](runners.md#touchdesigner-proton-the-default-runner) |
 | Video Stream Out TOP | ⚠️ | ❌ on Soda: needs NVENC (`nvEncodeAPI64.dll`), which is not available there. Use Spout2PW + OBS, NDI, or FFmpeg instead. ✅ on Proton (NVENC through the nvidia-libs bridge, with a one-line fix the runner installs) |
 | Video Stream In TOP | ⚠️ | ❌ on Soda: needs NVIDIA's hardware decoder. ✅ on Proton |
+| Audio Stream Out CHOP | ⚠️ | Change the port: the default one (554) is reserved on Linux and gives "Unknown error starting server". The server starts on 8554. Receiving the stream is not tested |
+| Screen Grab TOP | ⚠️ | Works in an X11 session. On Wayland the image is black, because Wayland does not let X11 programs read the screen |
 | WebRender TOP | ⚠️ | ❌ on Soda: web pages do not render (no errors thrown). ✅ on Proton (pages, https, WebGL), with **Use Shared Texture** on or off |
 | Movie File In TOP | ✅ | Tested on Proton, same picture as ffmpeg: H.264, H.265, AV1, VP8, VP9, ProRes, HAP, HAP Q, CineForm, MJPEG, MPEG-2, Animation (qtrle), Theora and GIF. DNxHD / DNxHR and animated WebP don't open because TouchDesigner has no decoder for them, not a Linux problem. For `.ogv` files, rename them to `.ogg` |
 | Movie File Out TOP | ✅ | H.264, H.265 and AV1 need a paid license, with Non-Commercial the file stays empty. Not a Linux problem, use another codec |
@@ -31,7 +34,7 @@
 | Kinect | ❓ | Not tested, and probably not working: Wine does not give programs direct access to USB devices (`winusb` is not implemented) |
 | Python packages (pip) | ⚠️ | Works for pure-Python packages (numpy, opencv, requests). Native extensions (.pyd) may fail under Wine - see troubleshooting |
 | PyTorch (torch, CPU-only) | ⚠️ | Works with `KMP_AFFINITY=disabled` (auto-set in launcher). Tested 2.13.0+cpu on Wine TkG - see [issue #20](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/20) |
-| Syphon / Spout Out TOP | ⚠️ | Works with a real DXVK install (DXVK 2.7.1, default since 1.8). On wined3d the node errors "Unable to share DirectX Texture" - run `touchdesigner update` if you see that. DXVK 3.x crashes on this node under Wine 9.0 |
+| Syphon / Spout In and Out TOP | ⚠️ | ✅ on Proton, both ways. On Soda it works with a real DXVK install (DXVK 2.7.1, default since 1.8). On wined3d the node errors "Unable to share DirectX Texture" - run `touchdesigner update` if you see that. DXVK 3.x crashes on this node under Wine 9.0 |
 | License dongles (CodeMeter) | ⚠️ | ❌ on Soda: the CodeMeter service (`CodeMeter.exe`) won't start (protected `cpsrt.dll` fails to load). On Proton the service starts, but no real license was tried yet. Server side works (native Linux/Docker). Tooling in `--codemeter`; see [docs/codemeter.md](codemeter.md) |
 
 ## Notes

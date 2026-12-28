@@ -98,7 +98,8 @@ GE-Proton with KitsuneDev's patches and ours, built from source on GitHub Action
 the first version of this runner, DAW-GE-Proton11-6c with some files swapped after the download.
 
 - **New install:** nothing to choose. Add `--nvidia-vfx` to also download NVIDIA's Video Effects
-  SDK (~770 MB) without being asked. `--runner soda` installs the old runner.
+  SDK (~770 MB) without being asked, and `--nvidia-ar` for the AR SDK (~1.3 GB). `--runner soda`
+  installs the old runner.
 - **You installed with `--runner proton11`:** `touchdesigner update` moves you to the new build.
   The prefix and the license stay.
 - **You are on Soda:** nothing changes, see the trade-offs below.
@@ -126,6 +127,7 @@ Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the 
 - Optionally NVIDIA's **Video Effects SDK** runtime (0.7.6), downloaded from NVIDIA for your GPU
   generation (RTX 20 / 30 / 40 / 50 series, checksum pinned). The NVIDIA Background, Denoise and
   Upscaler TOPs need it; it is not a Wine thing, Windows needs it too.
+- Optionally NVIDIA's **AR SDK** runtime (0.8.7), same rules. The Face Track and Body Track CHOPs need it.
 - Small relay scripts at `runner/bin/{wine64,wine,wineboot,wineserver}` that forward to `umu-run`,
   so `pip`, `dpi` and `codemeter` work the same on both runners.
 - `.runner` (which runner this install uses, `proton11` is Proton), `proton11.env` (managed,
@@ -143,6 +145,7 @@ Wayland, RTX 3070 Laptop + AMD iGPU, driver 620.70, TouchDesigner 2025.33230.
 | Works | Notes |
 |-------|-------|
 | NVIDIA Background, Denoise, Upscaler TOPs | with the patched nvcuda and the Video Effects SDK |
+| Face Track, Body Track CHOPs | checked 2026-12-28 on touchdesigner-proton with the AR SDK, on a still photo: the face box and the body joints come out. Not tried yet with a live camera |
 | NVIDIA RTX Video TOP | super resolution mode, no error, image out |
 | Video Stream Out TOP to Video Stream In TOP over a local RTSP server | a 640x360 stream comes back in 2 s with real content. NVENC encodes and NVDEC decodes on the GPU. Needs the patched NVENC bridge: the stock one reports `Encoding this pixel format is not supported on this GPU` |
 | NDI Out to NDI In, Spout Out, Python (numpy, cv2, requests, HTTPS) | |

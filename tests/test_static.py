@@ -3376,6 +3376,8 @@ def test_proton11_runner():
     check("--runner rejects unknown runners", rejected)
     check("--nvidia-vfx is off by default", parse_args([]).nvidia_vfx is False)
     check("--nvidia-vfx flag parsed", parse_args(["--nvidia-vfx"]).nvidia_vfx is True)
+    check("--nvidia-ar is off by default", parse_args([]).nvidia_ar is False)
+    check("--nvidia-ar flag parsed", parse_args(["--nvidia-ar"]).nvidia_ar is True)
 
     # ── GPU architecture -> NVIDIA Video Effects installer ──
     for cc, arch in (("7.5", "turing"), ("8.6", "ampere"), ("8.9", "ada"), ("12.0", "blackwell")):
@@ -3390,7 +3392,8 @@ def test_proton11_runner():
     check(
         "every supported GPU architecture has a pinned SDK sha256",
         all(
-            hexre.match(runner.VFX_SHA256.get(a, ""))
+            hexre.match(pins.get(a, ""))
+            for pins in (runner.VFX_SHA256, runner.AR_SHA256)
             for a in set(runner._COMPUTE_CAP_TO_ARCH.values())
         ),
     )
@@ -3797,7 +3800,8 @@ def test_proton11_runner():
             finally:
                 proc.communicate(b"\n")
 
-        # The Video Effects SDK is never downloaded without a checksum
+        # The NVIDIA SDKs are never downloaded without a checksum
+        saved_ar = runner.AR_SHA256
         saved_vfx = (runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which, runner.download_file)
         try:
             runner.VFX_SHA256 = {**saved_vfx[0], "ampere": ""}
@@ -3806,8 +3810,25 @@ def test_proton11_runner():
             downloads.clear()
             runner.download_file = serve
             check("Video Effects SDK without a pinned checksum is refused", quiet(runner.install_nvidia_vfx_sdk) is False and not downloads)
+            runner.AR_SHA256 = {**saved_ar, "ampere": ""}
+            check("AR SDK without a pinned checksum is refused", quiet(runner.install_nvidia_ar_sdk) is False and not downloads)
         finally:
             runner.VFX_SHA256, runner.nvidia_compute_cap, runner.shutil.which, runner.download_file = saved_vfx
+            runner.AR_SHA256 = saved_ar
+
+        # Each NVIDIA SDK has its own flag; without one, a script is never asked
+        saved_extras = (runner.nvidia_driver_works, runner.install_nvidia_vfx_sdk, runner.install_nvidia_ar_sdk)
+        try:
+            installed = []
+            runner.nvidia_driver_works = lambda: True
+            runner.install_nvidia_vfx_sdk = lambda: installed.append("vfx")
+            runner.install_nvidia_ar_sdk = lambda: installed.append("ar")
+            for vfx, ar, expected in ((None, None, []), (True, None, ["vfx"]), (None, True, ["ar"]), (True, True, ["vfx", "ar"])):
+                installed.clear()
+                quiet(lambda: runner.install_nvidia_extras(vfx, False, ar))
+                check(f"NVIDIA SDKs, vfx={vfx} ar={ar} -> {expected}", installed == expected)
+        finally:
+            runner.nvidia_driver_works, runner.install_nvidia_vfx_sdk, runner.install_nvidia_ar_sdk = saved_extras
 
         # ── nvidia_driver_works(): the exit code alone proves nothing ──
         saved_path = os.environ["PATH"]

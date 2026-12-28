@@ -219,6 +219,7 @@ def run_install(args):
 
         install_nvidia_extras(
             vfx=True if getattr(args, "nvidia_vfx", False) else None,
+            ar=True if getattr(args, "nvidia_ar", False) else None,
             interactive=not (args.non_interactive or args.headless),
         )
         print()
