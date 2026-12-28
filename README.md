@@ -9,7 +9,15 @@ One command, works on any distro.
 
 ![Screenshot](Screenshots/TD_Preview.png)
 
-👉 [Roadmap & planned features](ROADMAP.md)
+**What works:**
+- NVIDIA TOPs, Flow and Flex, Face Track and Body Track (on an NVIDIA RTX card)
+- Web Render, Engine COMP, Movie File In and Out
+- Screen Grab, also on Wayland
+- webcams, MediaPipe, audio, MIDI, VST3, NDI, Spout
+- TDAbleton, Python packages, the file dialogs of your desktop
+
+Not everything does: license dongles are not tested with a real license, and Kinect probably doesn't work.
+The full list is in [Compatibility status](docs/compatibility.md).
 
 ---
 
@@ -43,7 +51,7 @@ Native desktop icons, `.toe` and `.tox` files:
 
 **Debug mode:**
 ```bash
-DEBUG=true curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | DEBUG=true bash
 ```
 
 **Container mode** (install on an untouched host system):
@@ -65,10 +73,6 @@ doesn't.
 
 ## Update & Uninstall
 
-### Any distro
-- **Update** -> Run the installer and choose **2. Update**
-- **Uninstall** -> Run the installer and choose **3. Uninstall**
-
 After the first install, everything goes through the `touchdesigner` command:
 
 ```bash
@@ -86,12 +90,8 @@ touchdesigner pip install numpy  # Python packages
 On an install older than 1.11, run `td-install --update` once to get these commands.
 `td-install` and its options still work.
 
-An update first brings the installer itself up to date (the copy the one-liner keeps in
-`~/.local/share/touchdesigner-linux/source`) and restarts with it, so fixes made since your
-install are applied. Then it regenerates the launcher, winetricks, DXVK (or the Proton runner
-files) and UI fixes. No need to reinstall TD or recreate the Wine prefix. Offline, it goes on
-with the version you have; `--no-self-update` keeps the current one on purpose. With the AUR
-package, pacman updates the installer.
+`touchdesigner update` updates the installer first, then the launcher, Proton and the fixes. Your projects,
+settings and license stay. With the AUR package, pacman updates the installer.
 
 **Note:** a full uninstall removes everything, including your TouchDesigner license activation (`ins*.dat`) - you will need to re-enter your license key after reinstalling. The uninstaller warns you before deleting it. Projects saved inside the install (TouchDesigner's default folder) are moved to `~/TouchDesigner-projects` first.
 
@@ -150,17 +150,10 @@ touchdesigner selftest --full         # include Web Render and Engine COMP
 touchdesigner selftest --full --json  # print one JSON report for a bug report
 ```
 
-The quick check runs Python inside TD, reads a green pixel from a Constant TOP
-and checks for contrast in a Text TOP. The full check also renders a local
-HTML page with shared textures off and on, then loads a generated .tox in
-TouchEngine and checks its output. A missing shared texture option counts as
-a skip. These checks do not access the webcam or need a web connection.
+It doesn't touch your projects or your webcam. If TouchDesigner is stuck on a dialog, the test stops after
+3 minutes. The exit code is 0 when everything passed, 1 when a check failed and 2 when the test could not run.
 
-The command uses the installed `toecollapse.exe` to build a disposable project,
-skips automatic UI patching and removes the test directory afterwards. Exit
-code 0 means no checks failed, 1 means a check failed and 2 means the run could
-not complete. If TD is stuck on activation or a dialog, the test window is
-closed after 3 minutes.
+---
 
 ## Documentation
 
@@ -174,6 +167,7 @@ closed after 3 minutes.
 - [Python packages via pip](docs/advanced-tools.md) - `touchdesigner pip install <package>`
 - [Advanced tools](docs/advanced-tools.md) - toeexpand / toecollapse
 - [CI notes](docs/ci.md) - maintainer notes on the GitHub Actions setup, headless Wine gotchas
+- [Roadmap](ROADMAP.md) - what is left to do
 - [Releasing](docs/release.md) - how a tag becomes a GitHub release and an AUR package
 
 ### Useful paths
