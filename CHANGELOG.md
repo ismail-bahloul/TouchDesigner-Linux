@@ -8,6 +8,7 @@ All notable changes to this project are documented here.
 
 - **Face Track and Body Track CHOPs work on Proton**, on an RTX card. They need NVIDIA's AR SDK, on Windows
   too: `touchdesigner install --nvidia-ar` downloads it (~1.3 GB).
+- **Screen Grab TOP works on Wayland**, on Proton. Your desktop asks which screen to share.
 
 ### Changed
 
@@ -52,6 +53,7 @@ All notable changes to this project are documented here.
 - **Installing without a display (SSH) failed** after downloading the 3 GB of TouchDesigner.
 - **On Soda, opening `project.toe` deleted `project.toe.dir`** next to it, the folder `toeexpand` makes to
   put a project in git. The font fix now works on a copy.
+- **Deleting a Spectrum TOP closed TouchDesigner** with "Vulkan Device Error" on NVIDIA. Fixed on Proton.
 - **On Soda, the first start waited behind a "Wine Mono Installer" window.** TouchDesigner doesn't need Mono.
 - **Uninstalling while TouchDesigner was running** deleted its files under it. It now asks to close it first.
 - **`touchdesigner update` with nothing installed** ended with a Python error.
