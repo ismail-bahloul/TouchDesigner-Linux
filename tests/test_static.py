@@ -1891,6 +1891,8 @@ exit 0
         project = os.path.join(shows, "show.toe")
         own = [os.path.join(shows, "show.toe.dir", "mine"), os.path.join(shows, "show.toe.toc")]
         env = {k: v for k, v in os.environ.items() if k not in ("TD_BASE_DIR", "PYTHONPATH", "DISTROBOX_ENTER_PATH")}
+        put(os.path.join(tmp, "stub", "notify-send"), "#!/bin/sh\n")  # not on the real desktop
+        env["PATH"] = os.path.join(tmp, "stub") + os.pathsep + env["PATH"]
         main = os.path.join(tmp, "launch")
         with mock.patch.multiple(launcher, LAUNCHER_PATH=main, TD_COMMAND=os.path.join(tmp, "touchdesigner"),
                                  TD_BASE_DIR=base, create_installer_command=lambda: None), contextlib.redirect_stdout(io.StringIO()):
