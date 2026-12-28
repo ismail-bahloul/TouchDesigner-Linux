@@ -266,8 +266,12 @@ def run_install(args):
 
         mark_container_install()
     print()
-    info("Launch TouchDesigner from your desktop shortcut or application menu.")
-    info("Or run: touchdesigner  (or ~/.local/bin/launch-touchdesigner.sh)")
+    if args.headless:
+        info("Launch it with: touchdesigner  (or ~/.local/bin/launch-touchdesigner.sh)")
+        info("Installed without a display: run 'touchdesigner update' on the desktop to add the shortcuts.")
+    else:
+        info("Launch TouchDesigner from your desktop shortcut or application menu.")
+        info("Or run: touchdesigner  (or ~/.local/bin/launch-touchdesigner.sh)")
 
 
 def _already_installed(version: str) -> bool:

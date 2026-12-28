@@ -150,7 +150,7 @@ def broken_prefix_aside():
     finally:
         if made:
             warning(f"The old prefix is kept in {aside}")
-            info("Your projects and your license are in its drive_c. Delete it once you don't need it.")
+            info("Your projects are in its drive_c. Delete it once you don't need it.")
         else:
             safe_rm(WINE_PREFIX)
             os.rename(aside, WINE_PREFIX)

@@ -68,6 +68,9 @@ def translate_action_arg(argv: list[str]) -> list[str]:
 
 
 def main():
+    # Messages go to stderr, the rest to stdout: keep them in order in a file or a pipe
+    sys.stdout.reconfigure(line_buffering=True)
+
     sys.argv[1:] = translate_action_arg(sys.argv[1:])
     args = parse_args()
 

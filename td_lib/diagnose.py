@@ -48,6 +48,9 @@ def _check_os():
     print(f"  Distro: {os_info}")
     print(f"  Kernel: {os.uname().release}")
     print(f"  Arch:   {os.uname().machine}")
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP") or "unknown"
+    session = os.environ.get("XDG_SESSION_TYPE") or ("wayland" if os.environ.get("WAYLAND_DISPLAY") else "unknown")
+    print(f"  Desktop: {desktop} ({session})")
     print()
 
 
@@ -110,7 +113,7 @@ def _check_gpu():
     if nvidia_smi:
         try:
             result = subprocess.run(
-                [nvidia_smi, "--query-gpu=name", "--format=csv,noheader"],
+                [nvidia_smi, "--query-gpu=name,driver_version", "--format=csv,noheader"],
                 capture_output=True,
                 text=True,
                 timeout=5,

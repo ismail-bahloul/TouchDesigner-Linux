@@ -36,7 +36,8 @@ All notable changes to this project are documented here.
 - **A download that drops goes on from where it stopped**, instead of starting the 3 GB again.
 - **The installer says how much of TouchDesigner is installed**, and warns before downloading when the
   disk is too full.
-- **`touchdesigner -v` also shows the runner**, useful in bug reports.
+- **`touchdesigner -v` also shows the runner**, useful in bug reports. `touchdesigner doctor` shows the
+  desktop and the NVIDIA driver version, and keeps its lines in order when saved to a file.
 - **The docs and messages now use `touchdesigner` everywhere** instead of `td-install`, which
   still works.
 
