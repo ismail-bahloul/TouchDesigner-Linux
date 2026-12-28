@@ -8,7 +8,8 @@ All notable changes to this project are documented here.
 
 - **Face Track and Body Track CHOPs work on Proton**, on an RTX card. They need NVIDIA's AR SDK, on Windows
   too: `touchdesigner install --nvidia-ar` downloads it (~1.3 GB).
-- **Screen Grab TOP works on Wayland**, on Proton. Your desktop asks which screen to share.
+- **Screen Grab TOP works on Wayland**, on Proton. Your desktop asks which screen to share, one at a time.
+  `touchdesigner doctor` tells which package to install when screen sharing is missing, like on niri.
 
 ### Changed
 

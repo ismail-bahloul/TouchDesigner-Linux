@@ -33,6 +33,7 @@ def run_diagnose():
     _check_disk()
     _check_td_base()
     _check_wine()
+    _check_screen_sharing()
     _check_td_versions()
     _check_ids_patch()
 
@@ -212,6 +213,46 @@ def _check_wine():
     else:
         warning("  Prefix: not initialized")
 
+    print()
+
+
+# The package that shares the screen, by name in XDG_CURRENT_DESKTOP
+SCREEN_SHARING_PACKAGES = {
+    "niri": "xdg-desktop-portal-gnome",
+    "gnome": "xdg-desktop-portal-gnome",
+    "kde": "xdg-desktop-portal-kde",
+    "hyprland": "xdg-desktop-portal-hyprland",
+    "sway": "xdg-desktop-portal-wlr",
+}
+
+
+def _check_screen_sharing():
+    """On Wayland the Screen Grab TOP needs the desktop portal, and stays black without a word."""
+    from .runner import RUNNER_PROTON11, get_runner_kind
+
+    busctl = shutil.which("busctl")
+    if not os.environ.get("WAYLAND_DISPLAY") or not busctl or get_runner_kind() != RUNNER_PROTON11:
+        return
+    info("Screen sharing (Screen Grab TOP):")
+    try:
+        result = subprocess.run(
+            [busctl, "--user", "--timeout=5", "get-property", "org.freedesktop.portal.Desktop",
+             "/org/freedesktop/portal/desktop", "org.freedesktop.portal.ScreenCast", "AvailableSourceTypes"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        # "u 7": one bit per type of source, the first one is monitors
+        available = result.returncode == 0 and int(result.stdout.split()[1]) & 1
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        available = False
+    if available:
+        print("  Portal: available")
+    else:
+        desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+        package = next((SCREEN_SHARING_PACKAGES[d] for d in desktops if d in SCREEN_SHARING_PACKAGES), None)
+        warning("  Portal: not available, the Screen Grab TOP will be black")
+        print(f"  Install {package or 'the xdg-desktop-portal package of your desktop'}, then log out and back in")
     print()
 
 

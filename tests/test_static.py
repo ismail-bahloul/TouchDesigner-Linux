@@ -2392,6 +2392,35 @@ def test_diagnose_wine():
             check("doctor skips wine64 for Proton", not run.called and proton in output.getvalue())
 
 
+def test_diagnose_screen_sharing():
+    from contextlib import redirect_stderr, redirect_stdout
+    from io import StringIO
+    from unittest.mock import patch
+
+    from td_lib import diagnose
+
+    def run_check(desktop, code, out, env=None, runner="proton11"):
+        with (
+            patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1", "XDG_CURRENT_DESKTOP": desktop, **(env or {})}),
+            patch("td_lib.runner.get_runner_kind", return_value=runner),
+            patch.object(shutil, "which", return_value="/usr/bin/busctl"),
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], code, out, "")),
+            redirect_stdout(StringIO()) as output,
+            redirect_stderr(output),
+        ):
+            diagnose._check_screen_sharing()
+        return output.getvalue()
+
+    check("doctor: screen sharing works", "Portal: available" in run_check("KDE", 0, "u 7\n"))
+    check("doctor: niri without its portal names the package",
+          "Install xdg-desktop-portal-gnome," in run_check("niri", 1, ""))
+    check("doctor: 'ubuntu:GNOME' is GNOME", "xdg-desktop-portal-gnome" in run_check("ubuntu:GNOME", 1, ""))
+    check("doctor: a portal that can't share a monitor is not enough", "not available" in run_check("sway", 0, "u 2\n"))
+    check("doctor: unknown desktop", "package of your desktop" in run_check("river", 1, ""))
+    check("doctor: no screen sharing check on X11", run_check("KDE", 1, "", {"WAYLAND_DISPLAY": ""}) == "")
+    check("doctor: no screen sharing check on Soda", run_check("KDE", 1, "", runner="soda") == "")
+
+
 def test_diagnose_output():
     print("\n\u2500\u2500 Diagnose output \u2500\u2500")
     # Check that diagnose module can be imported and has the right structure
@@ -4264,6 +4293,7 @@ def main():
     test_dpi_module()
     test_diagnose_output()
     test_diagnose_wine()
+    test_diagnose_screen_sharing()
     test_selftest()
     test_uninstall_text_selection()
     test_distro_package_lists()
