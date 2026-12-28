@@ -280,6 +280,22 @@ def register_mime_types() -> None:
         )
 
 
+def _add_default_apps(content: str) -> str:
+    """Add .toe and .tox to the [Default Applications] section of a mimeapps.list."""
+    lines = content.splitlines()
+    missing = [
+        line for kind in ("toe", "tox")
+        if (line := f"application/x-touchdesigner-{kind}=touchdesigner-file.desktop") not in [x.strip().rstrip(";") for x in lines]
+    ]
+    if not missing:
+        return content
+    section = "[Default Applications]"
+    if section not in lines:
+        lines += [section]
+    at = lines.index(section) + 1
+    return "\n".join(lines[:at] + missing + lines[at:]) + "\n"
+
+
 def associate_files() -> None:
     """Associate .toe/.tox files with TouchDesigner launcher."""
     register_mime_types()
@@ -325,18 +341,14 @@ def associate_files() -> None:
     # GNOME/Wayland fallback: write directly to mimeapps.list
     mimeapps = os.path.expanduser("~/.config/mimeapps.list")
     ensure_dir(os.path.dirname(mimeapps))
-    toe_assoc = "application/x-touchdesigner-toe=touchdesigner-file.desktop"
-    tox_assoc = "application/x-touchdesigner-tox=touchdesigner-file.desktop"
+    content = ""
     if os.path.isfile(mimeapps):
-        with open(mimeapps, "r") as f:
+        with open(mimeapps, encoding="utf-8", errors="surrogateescape") as f:
             content = f.read()
-    else:
-        content = "[Default Applications]\n"
-    for assoc in [toe_assoc, tox_assoc]:
-        if assoc not in content:
-            content += assoc + "\n"
-    with open(mimeapps, "w") as f:
-        f.write(content)
+    updated = _add_default_apps(content)
+    if updated != content:
+        with open(mimeapps, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write(updated)
 
     success(".toe files associated with TouchDesigner")
 

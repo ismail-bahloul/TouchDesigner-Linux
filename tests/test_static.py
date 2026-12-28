@@ -1729,6 +1729,19 @@ def test_commands_remember_base_dir():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_default_apps_file():
+    print("\n── mimeapps.list ──")
+    from td_lib.desktop import _add_default_apps
+
+    ours = "application/x-touchdesigner-toe=touchdesigner-file.desktop\napplication/x-touchdesigner-tox=touchdesigner-file.desktop\n"
+    check("a new file gets the section", _add_default_apps("") == "[Default Applications]\n" + ours)
+    check("added in the right section, last line kept whole",
+          _add_default_apps("[Default Applications]\na=b\n\n[Added Associations]\nc=d;")
+          == "[Default Applications]\n" + ours + "a=b\n\n[Added Associations]\nc=d;\n")
+    done = "[Default Applications]\n" + ours + "x=y"
+    check("nothing changes the second time", _add_default_apps(done) == done)
+
+
 def test_launcher_opens_project():
     """Soda: the font fix is added without touching the files next to the project"""
     print("\n── Launcher: opening a project ──")
@@ -4098,6 +4111,7 @@ def main():
     test_headless_auto_detect()
     test_launcher_script()
     test_commands_remember_base_dir()
+    test_default_apps_file()
     test_launcher_opens_project()
     test_launcher_container_shim()
     test_touchdesigner_command()
