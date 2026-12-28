@@ -7,6 +7,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - `touchdesigner` ran the wrong installer when another `td-install` was already in `~/.local/bin`
+- The TouchDesigner splash screen had an empty icon in the taskbar
 
 ## [2.0.0] - 2026-12-28
 

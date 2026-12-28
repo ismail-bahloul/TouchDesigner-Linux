@@ -135,7 +135,8 @@ def create_shortcuts(icon_path: str) -> None:
 
     # Application menu shortcut
     app_file = os.path.join(APPLICATIONS_DIR, "touchdesigner.desktop")
-    _write_desktop_file(app_file, icon_path, LAUNCHER_PATH)
+    # The splash screen has no icon of its own: the desktop takes this one for all our windows
+    _write_desktop_file(app_file, icon_path, LAUNCHER_PATH, wm_class="touchdesigner.exe")
 
     _update_desktop_database()
 
@@ -207,6 +208,7 @@ def _write_desktop_file(
     exec_cmd: str,
     name: str = "TouchDesigner",
     comment: str = "Real-time visual development platform",
+    wm_class: str = "",
 ) -> None:
     """Write a .desktop file."""
     content = (
@@ -221,6 +223,8 @@ def _write_desktop_file(
         "StartupNotify=true\n"
         "Categories=Graphics;\n"
     )
+    if wm_class:
+        content += f"StartupWMClass={wm_class}\n"
     with open(path, "w") as f:
         f.write(content)
     os.chmod(path, 0o755)

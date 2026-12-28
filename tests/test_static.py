@@ -836,6 +836,10 @@ def test_desktop_file_content():
             content = f.read()
         check("desktop default name", "Name=TouchDesigner" in content)
         check("desktop default comment", "Real-time visual" in content)
+        check("desktop: no window class by default", "StartupWMClass" not in content)
+        _write_desktop_file(tmppath, icon="touchdesigner", exec_cmd="launcher.sh", wm_class="touchdesigner.exe")
+        with open(tmppath) as f:
+            check("desktop: window class", "StartupWMClass=touchdesigner.exe\n" in f.read())
     finally:
         safe_rm(tmppath)
 
