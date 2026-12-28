@@ -629,4 +629,4 @@ Thanks to grinchdubs for testing on niri, Camstraps for the file dialogs and Kit
 ### Maintenance
 
 - `tdascode/` (experimental .toe editing) removed from the repo; it lives on
-  as its own project, [TDAsCode](https://github.com/ismail-bahloul/TDAsCode).
+  as its own project, TDAsCode (not public yet).

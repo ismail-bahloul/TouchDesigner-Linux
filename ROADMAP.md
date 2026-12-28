@@ -22,6 +22,6 @@ What is left to do. What is already done is in the [changelog](CHANGELOG.md).
 
 - **Flatpak.** Container mode already keeps your system untouched.
 - **A systemd service, a kiosk mode or a config file.** Nobody asked for them so far.
-- **Editing `.toe` files from scripts.** That is its own project: [TDAsCode](https://github.com/ismail-bahloul/TDAsCode).
+- **Editing `.toe` files from scripts.** That is its own project: TDAsCode (not public yet).
 
 Need something that is not here? [Open an issue](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/new).
