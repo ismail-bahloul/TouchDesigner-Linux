@@ -91,7 +91,7 @@ def print_banner(version: str | None = None):
     print(
         f"{Colors.bold}{Colors.white}TouchDesigner Linux installer {Colors.dim}{version}{Colors.nc}"
     )
-    print(f"{Colors.gray}By Iswad{Colors.nc}")
+    print(f"{Colors.gray}By Ismaïl Bahloul{Colors.nc}")
     print(f"{Colors.dim}{hr}{Colors.nc}")
 
 

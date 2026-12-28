@@ -1,5 +1,4 @@
-# Maintainer: Iswad <iswad@archlinux.org>
-# Contributor: Iswad
+# Maintainer: Ismaïl Bahloul
 
 # Installs the `touchdesigner` command and what it needs. TouchDesigner itself, its
 # Wine prefix and the Proton build are installed in the user's home by

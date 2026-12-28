@@ -742,7 +742,7 @@ def test_print_banner():
         print_banner(__version__)
         output = sys.stdout.getvalue()
         check("banner contains 'TouchDesigner'", "TouchDesigner" in output)
-        check("banner contains 'Iswad'", "Iswad" in output)
+        check("banner contains the author", "Ismaïl Bahloul" in output)
         check("banner shows major.minor version", short_version in output)
         check("banner drops the patch part", __version__ not in output)
 

@@ -49,7 +49,7 @@ if git diff --cached --quiet; then
     exit 0
 fi
 
-git -c user.name="Iswad" -c user.email="iswad@archlinux.org" \
+git -c user.name="Ismaïl Bahloul" -c user.email="ismail-bahloul@users.noreply.github.com" \
     commit -q -m "upgpkg: touchdesigner-linux ${pkgver}-${pkgrel}"
 git push -q
 echo "Pushed touchdesigner-linux ${pkgver}-${pkgrel} to the AUR."
