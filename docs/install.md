@@ -20,6 +20,14 @@ touchdesigner uninstall
 paru -R touchdesigner-linux
 ```
 
+**You installed with the one-liner and want the package:** no need to uninstall. Install the package, then run this
+once so your install uses it. Nothing is downloaded again, your license stays:
+
+```bash
+paru -S touchdesigner-linux
+/usr/bin/touchdesigner update
+```
+
 **Coming from a package older than 2.0:** TouchDesigner was inside the package. Run `touchdesigner install` once
 after the update. Your license and settings are kept.
 
