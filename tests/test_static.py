@@ -3588,6 +3588,154 @@ def test_uninstall_keeps_projects():
                 os.environ["HOME"] = home
 
 
+def test_move_to_proton():
+    """`update --runner proton`: files are copied, Soda is kept, and put back on any failure"""
+    print("\n── Soda to Proton ──")
+    import contextlib
+    import io
+    import time
+    from types import SimpleNamespace
+    from unittest import mock
+
+    from td_lib import cleanup, install, migrate, runner
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = os.path.join(tmp, "my base")
+        old = os.path.join(base, "old-soda")
+        prefix, old_c, new_c = (os.path.join(base, "prefix"), os.path.join(old, "prefix", "drive_c"),
+                                os.path.join(base, "prefix", "drive_c"))
+        outside = os.path.join(tmp, "Desktop")
+        td = os.path.join("Program Files", "TouchDesigner 2025.1", "bin", "TouchDesigner.exe")
+        user = os.path.join("users", "me")
+        packages = os.path.join("AppData", "Roaming", "Python", "site-packages", "numpy.py")
+
+        def tree(root):
+            return sorted(os.path.relpath(os.path.join(r, n), root) for r, d, f in os.walk(root) for n in f + d)
+
+        def soda():
+            shutil.rmtree(base, ignore_errors=True)
+            for path in (td, "Shows/a b.toe", "Shows/media/clip.mov", "Program Files/MyPlugin/x.dll",
+                         "ProgramData/Derivative/ins5.dat", "ProgramData/MyPlugin/preset", "windows/system32/soda.dll",
+                         f"{user}/Documents/p.toe", f"{user}/{packages}", f"{user}/AppData/Local/Microsoft/x",
+                         f"{user}/AppData/Local/Derivative/TouchDesigner099/pref.txt",
+                         f"{user}/AppData/Local/Derivative/TouchDesigner099/ShaderCache/x"):
+                _put(os.path.join(new_c, path), "soda")
+            os.makedirs(outside, exist_ok=True)
+            os.symlink(outside, os.path.join(new_c, user, "Desktop"))
+            os.symlink("me", os.path.join(new_c, "users", "alias"))
+            _put(os.path.join(prefix, ".td_dpi"), "120")
+            _put(os.path.join(base, "runner", "bin", "wine64"), "soda")
+
+        def fake_install(args, copy_install):
+            for path in ("windows/system32/proton.dll", "users/steamuser/Documents/Music/x"):
+                _put(os.path.join(new_c, path), "proton")
+            os.makedirs(os.path.join(new_c, "users", "steamuser", "Desktop"))
+            _put(os.path.join(base, "runner", "bin", "wine64"), "proton")
+            runner.set_runner_kind("proton11")
+            copy_install()
+
+        def move(run_install, **options):
+            args = SimpleNamespace(**{"dry_run": False, "non_interactive": True, "runner": "proton", **options})
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
+                 mock.patch.object(install, "run_install", run_install):
+                try:
+                    migrate.move_to_proton(args)
+                    return 0, out.getvalue()
+                except KeyboardInterrupt:
+                    return "ctrl+c", out.getvalue()
+                except SystemExit as e:
+                    return e.code, out.getvalue()
+
+        noop = lambda *a, **k: None
+        with contextlib.ExitStack() as stack:
+            for module, name, value in (
+                (migrate, "TD_BASE_DIR", base), (migrate, "OLD_SODA_DIR", old), (migrate, "WINE_PREFIX", prefix),
+                (migrate, "OLD_DRIVE_C", old_c), (migrate, "NEW_DRIVE_C", new_c),
+                (migrate, "UNFINISHED", os.path.join(old, ".unfinished")), (migrate, "_kill_wineserver", noop),
+                (migrate, "NEW_FILES_SIZE", 0),
+                (runner, "TD_BASE_DIR", base), (runner, "RUNNER_MARKER", os.path.join(base, ".runner")),
+            ):
+                stack.enter_context(mock.patch.object(module, name, value))
+
+            soda()
+            before = tree(base)
+            check("dry run changes nothing", move(fake_install, dry_run=True)[0] == 0 and tree(base) == before)
+            with mock.patch.object(migrate, "NEW_FILES_SIZE", 1e18):
+                code, text = move(fake_install)
+            check("full disk: refused, nothing changed", code == 1 and "free space" in text and tree(base) == before)
+
+            def broken(error):
+                def run(args, copy_install):
+                    fake_install(args, copy_install)
+                    raise error
+                return run
+
+            for label, error in (("Ctrl+C", KeyboardInterrupt()), ("failed install", SystemExit(1)), ("bug", OSError("x"))):
+                try:
+                    code = move(broken(error))[0]
+                except OSError:
+                    code = "raised"
+                check(f"{label}: Soda is put back", code != 0 and [p for p in tree(base) if p != ".runner"] == before
+                      and runner.get_runner_kind() == "soda" and _cat(os.path.join(base, "runner", "bin", "wine64")) == "soda")
+
+            with mock.patch.object(migrate, "MOVED", migrate.MOVED[:1]):  # stopped between two renames
+                migrate._set_aside()
+            _put(os.path.join(new_c, "half"), "")
+            with contextlib.redirect_stdout(io.StringIO()):
+                migrate.put_back_unfinished()
+            check("cut short: Soda is put back at the next command", [p for p in tree(base) if p != ".runner"] == before)
+
+            def interrupted(path):
+                raise KeyboardInterrupt
+            with mock.patch.object(migrate, "safe_rm", interrupted):  # again, while Soda is put back
+                code = move(broken(SystemExit(1)))[0]
+            check("second Ctrl+C: Soda is already back", code == "ctrl+c" and os.path.isfile(os.path.join(new_c, td))
+                  and runner.get_runner_kind() == "soda")
+            with contextlib.redirect_stdout(io.StringIO()):
+                migrate.put_back_unfinished()
+            check("second Ctrl+C: the next command cleans up", [p for p in tree(base) if p != ".runner"] == before)
+
+            # Ctrl+C while Wine still writes in the new prefix
+            def busy(args, copy_install):
+                fake_install(args, copy_install)
+                subprocess.Popen(["bash", "-c", 'while mkdir -p "$WINEPREFIX/drive_c/windows/late"; do echo x > "$WINEPREFIX/drive_c/windows/late/$RANDOM"; done'],
+                                 env={**os.environ, "WINEPREFIX": prefix, "PROTONPATH": "x"}, stderr=subprocess.DEVNULL)
+                time.sleep(0.2)
+                raise KeyboardInterrupt
+            code = move(busy)[0]
+            time.sleep(0.3)
+            check("Ctrl+C while Wine is at work: it is stopped, Soda is put back untouched", code == "ctrl+c"
+                  and not migrate._proton_processes() and [p for p in tree(base) if p != ".runner"] == before)
+
+            code, text = move(fake_install)
+            new_user = os.path.join(new_c, "users", "steamuser")
+            check("TouchDesigner, projects, settings and packages are copied", code == 0 and all(
+                os.path.isfile(os.path.join(new_c, p)) for p in (
+                    td, "Shows/a b.toe", "Shows/media/clip.mov", "ProgramData/MyPlugin/preset",
+                    "users/steamuser/Documents/p.toe", f"users/steamuser/{packages}",
+                    "users/steamuser/AppData/Local/Derivative/TouchDesigner099/pref.txt", "../.td_dpi")))
+            check("the new prefix keeps its own files", os.path.isfile(os.path.join(new_user, "Documents", "Music", "x"))
+                  and os.listdir(os.path.join(new_c, "windows", "system32")) == ["proton.dll"])
+            check("license, caches and Windows folders are not copied", not any(
+                os.path.lexists(os.path.join(new_c, p)) for p in (
+                    "ProgramData/Derivative", "users/me", "users/alias", "users/steamuser/AppData/Local/Microsoft",
+                    "users/steamuser/AppData/Local/Derivative/TouchDesigner099/ShaderCache")))
+            check("a Desktop linked to the home stays linked", os.path.realpath(os.path.join(new_user, "Desktop")) == os.path.realpath(outside))
+            check("Soda is kept, ready to start", _cat(os.path.join(old, "runner", "bin", "wine64")) == "soda"
+                  and os.path.isfile(os.path.join(old_c, "ProgramData", "Derivative", "ins5.dat"))
+                  and not os.path.exists(os.path.join(old, ".unfinished")))
+            check("programs that were not copied are named, and the old install", "MyPlugin" in text and f"'{old}' touchdesigner" in text)
+            check("an earlier old-soda is never overwritten", move(fake_install)[0] == 1 and os.path.isfile(os.path.join(old_c, td)))
+
+            _put(os.path.join(old_c, "Shows", "later.toe"), "soda")
+            with mock.patch.object(cleanup, "WINE_PREFIX", prefix), mock.patch.object(cleanup, "OLD_SODA_DIR", old), \
+                 mock.patch.dict(os.environ, {"HOME": tmp}), contextlib.redirect_stdout(io.StringIO()):
+                ok = cleanup.keep_projects()
+            kept = os.path.join(tmp, "TouchDesigner-projects")
+            check("uninstall keeps the projects of both installs", ok and os.path.isfile(os.path.join(kept, "C", "Shows", "a b.toe"))
+                  and os.path.isfile(os.path.join(kept, "old-soda", "C", "Shows", "later.toe")))
+
+
 def test_uninstall_keeps_other_files():
     """A custom TD_BASE_DIR can hold files that are not ours"""
     print("\n── Uninstall in a folder with other files ──")
@@ -4345,6 +4493,7 @@ def main():
     test_uninstall_one_version()
     test_uninstall_keeps_projects()
     test_uninstall_keeps_other_files()
+    test_move_to_proton()
     test_broken_prefix_is_kept()
     test_ci_tests_the_proposed_code()
     test_install_sh_sync()

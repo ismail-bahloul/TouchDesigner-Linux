@@ -9,8 +9,11 @@ from . import __version__
 from .utils import error, info, install_command, print_banner, print_hr, success, warning
 
 
-def run_install(args):
-    """Run full TouchDesigner installation."""
+def run_install(args, copy_install=None):
+    """Run full TouchDesigner installation.
+
+    ``copy_install`` puts TouchDesigner in the new prefix instead of a download (move to Proton).
+    """
     if sys.stdout.isatty():
         print("\033[2J\033[H", end="")
     print_banner(__version__)
@@ -39,9 +42,15 @@ def run_install(args):
     if not args.dry_run and _is_running():
         raise SystemExit(1)
 
+    if not copy_install:
+        from .migrate import put_back_unfinished
+
+        put_back_unfinished()
+
     # Check prerequisites
     _check_prerequisites()
-    _warn_low_disk()
+    if not copy_install:
+        _warn_low_disk()
 
     # A runner cannot be switched on an existing prefix; fail before downloading anything
     from .runner import (
@@ -145,6 +154,9 @@ def run_install(args):
 
     if args.dry_run:
         td_exe_path = "/dry-run/placeholder.exe"
+    elif copy_install:
+        info("Step 5/6: Copying your install...")
+        copy_install()
     elif args.installer_path:
         info("Step 5/6: Using local installer...")
         td_exe_path = download_touchdesigner("", installer_path=args.installer_path)

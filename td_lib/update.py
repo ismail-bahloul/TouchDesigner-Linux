@@ -14,7 +14,18 @@ def run_update(args) -> None:
     print_banner(__version__)
     info("Starting TouchDesigner update...\n")
 
-    from .runner import RUNNER_PROTON11, get_runner_kind, needs_font_fix, update_proton_runner
+    from .migrate import move_to_proton, put_back_unfinished
+
+    put_back_unfinished()
+
+    from .runner import (
+        RUNNER_NAMES,
+        RUNNER_PROTON11,
+        ensure_runner_compatible,
+        get_runner_kind,
+        needs_font_fix,
+        update_proton_runner,
+    )
 
     proton = get_runner_kind() == RUNNER_PROTON11
     from .wine import RUNNER_DIR, WINE_PREFIX
@@ -31,6 +42,13 @@ def run_update(args) -> None:
 
     if _is_running():
         raise SystemExit(1)
+
+    requested = RUNNER_NAMES.get(getattr(args, "runner", None))
+    if requested == RUNNER_PROTON11 and not proton:
+        move_to_proton(args)
+        return
+    if requested:
+        ensure_runner_compatible(requested)
 
     # 1. Regenerate launcher
     from .launcher import create_launcher_script
@@ -113,5 +131,5 @@ def run_update(args) -> None:
     success("Update Complete")
     info("TouchDesigner components are up to date!")
     if not proton:
-        info("You are on the old Soda runner: it only gets fixes for serious bugs now. How to move to Proton:")
-        info("  https://github.com/ismail-bahloul/TouchDesigner-Linux/blob/main/docs/runners.md#touchdesigner-proton-the-default-runner")
+        info("You are on the old Soda runner: it only gets fixes for serious bugs now. To move to Proton:")
+        info("  touchdesigner update --runner proton")

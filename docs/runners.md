@@ -102,13 +102,29 @@ the first version of this runner, DAW-GE-Proton11-6c with some files swapped aft
   installs the old runner.
 - **You installed with `--runner proton11`:** `touchdesigner update` moves you to the new build.
   The prefix and the license stay.
-- **You are on Soda:** it keeps working, but it only gets fixes for serious bugs now. Moving to Proton needs a
-  new install: deactivate your key in TouchDesigner's Key Manager, then run `touchdesigner uninstall` (projects
-  saved on its `C:` drive are moved to `~/TouchDesigner-projects`) and `touchdesigner install`.
+- **You are on Soda:** it keeps working, but it only gets fixes for serious bugs now.
+  [Move to Proton](#moving-from-soda) with `touchdesigner update --runner proton`.
 - **In a container:** the same, `--container` installs Proton too.
 
 Expect about **13 GB** on disk (Soda: 3-5 GB). The first run also downloads the Steam Linux Runtime
 (a few hundred MB).
+
+### Moving from Soda
+
+```bash
+touchdesigner update --runner proton
+```
+
+It makes a new Proton install and copies TouchDesigner (all your versions), your projects saved on `C:`, your
+settings and your `pip` packages into it. TouchDesigner is not downloaded again. If anything fails, or if you stop
+it, your Soda install is put back.
+
+- **License:** you sign in again the first time, TouchDesigner ties a key to each Windows install. With a paid key,
+  disable it in the old install first (Dialogs > Key Manager > Disable):
+  `TD_BASE_DIR=~/.local/share/touchdesigner-linux/old-soda touchdesigner`
+- **Other programs** you installed next to TouchDesigner (plugins...) are not copied. It tells you which ones.
+- **Free space:** about 5 GB on btrfs or XFS, where copies are free. On other disks, add the size of your install.
+- The Soda install stays in `old-soda`, in the install folder. Delete it when everything works.
 
 ### What it sets up
 
@@ -182,10 +198,9 @@ Intel GPUs and discrete AMD cards were not tried. Reports are welcome.
   plain text types. (Seen on Plasma 6; not tried on other desktops.)
 - **Slower launch.** Every Wine call goes through umu's container, about 3.3 s each, and starting
   TouchDesigner is one of them.
-- **A runner cannot be switched on an existing install.** The installer refuses, because a Wine 9
-  prefix upgraded in place by Proton 11 (or the reverse) breaks in ways that are hard to debug.
-  Run `touchdesigner uninstall` first (this also removes the TouchDesigner license activation),
-  or install into another directory: `TD_BASE_DIR=~/td-proton touchdesigner install --runner proton`.
+- **A prefix cannot change runner.** A Wine 9 prefix upgraded in place by Proton 11 (or the reverse) breaks in
+  ways that are hard to debug. That's why moving from Soda makes a new one. To have both side by side, install
+  into another directory: `TD_BASE_DIR=~/td-proton touchdesigner install --runner proton`.
 - **The license is tied to the prefix.** A new prefix has a new Wine machine id, so TouchDesigner
   asks for a key again, the same as after any reinstall (issue #26).
 - **Pinned to one Proton build**, tested with TouchDesigner before each update.

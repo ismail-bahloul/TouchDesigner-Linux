@@ -381,6 +381,10 @@ TD_BASE_DIR = os.environ.get(
 )
 
 
+# The old install, after `touchdesigner update --runner proton`
+OLD_SODA_DIR = os.path.join(TD_BASE_DIR, "old-soda")
+
+
 def ensure_dir(path: str):
     """Create directory if it doesn't exist."""
     os.makedirs(path, exist_ok=True)
