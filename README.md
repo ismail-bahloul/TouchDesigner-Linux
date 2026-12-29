@@ -16,8 +16,7 @@ curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/m
 
 **Arch Linux (AUR)**
 ```bash
-paru -S touchdesigner-linux
-touchdesigner install
+paru -S touchdesigner-linux && touchdesigner install
 ```
 
 You need about 17 GB free during the install, 13 GB after. On NVIDIA, install the driver first.

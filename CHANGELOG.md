@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- AUR: `touchdesigner` offers to install TouchDesigner on the first start
+
 ### Fixed
 
 - `touchdesigner` ran the wrong installer when another `td-install` was already in `~/.local/bin`
