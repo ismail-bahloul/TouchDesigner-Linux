@@ -9,6 +9,7 @@ Notes for maintainers on the GitHub Actions setup (`.github/workflows/`), especi
 - **`aur-package`** - builds and installs the AUR package from the checkout in an Arch container (`.github/scripts/build_aur.sh`), on every PR.
 - **`weekly-smoke`** - runs the *real* installer (Proton, fonts, TouchDesigner) on `ubuntu-24.04`, where user namespaces are restricted. Runs on the Monday cron and on manual `workflow_dispatch`. TouchDesigner is installed, not started: the runners have no GPU.
 - **`weekly-container`** - the real installer with `--container` (distrobox, podman), then `touchdesigner pip` from the host.
+- **`weekly-move`** - a real Soda install moved with `touchdesigner update --runner proton`, on the host and with `--container`. The runner's disk is ext4, where the copy takes real space.
 - **`weekly-arch`** - same real install on `archlinux:latest`: exercises the pacman path, including `td-install` enabling `[multilib]` itself, then installs the AUR package over it and runs `touchdesigner update`. The container is `--privileged` because Proton starts its own container.
 - **`Release`** - on a `v*` tag push: checks the tag against `td_lib/__init__.py`, the PKGBUILD and the CHANGELOG, publishes the GitHub release from the CHANGELOG section, then calls the `aur` workflow (a `GITHUB_TOKEN` release does not trigger workflows by itself). See [release.md](release.md).
 - **`bump-td`** - weekly: adds a new TouchDesigner release to the offline version list (`FALLBACK_VERSIONS`).
