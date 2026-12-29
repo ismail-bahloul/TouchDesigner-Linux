@@ -81,6 +81,60 @@ jobs:
           $touchdesigner --version
           cd / && xvfb-run -a $touchdesigner pip --version
 
+  # ── Soda to Proton ──
+  # A real Soda install, moved with `update --runner proton`. The runner's disk is ext4,
+  # where the copy is a full one.
+  weekly-move:
+    name: Weekly smoke - Soda to Proton (${{ matrix.mode }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: host
+          - mode: container
+            flags: --container
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free space, distrobox and a virtual display
+        run: |
+          # Both installs are on the disk at the same time
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb distrobox podman >/dev/null
+          stat -f -c 'File system: %T' ~ && df -h ~
+      - name: Install on Soda
+        run: |
+          # Same transient Wine failure as in the first job
+          install() { xvfb-run -a ./td-install install --runner soda --non-interactive ${{ matrix.flags }}; }
+          install || install
+      - name: Add files like a user
+        run: |
+          c=~/.local/share/touchdesigner-linux/prefix/drive_c
+          user=$(find "$c/users" -mindepth 1 -maxdepth 1 -type d ! -name Public | head -1)
+          mkdir -p "$c/My shows/media" "$user/Documents"
+          echo soda > "$c/My shows/a b.toe" && echo soda > "$c/My shows/media/clip.mov"
+          echo soda > "$user/Documents/doc.toe"
+      - name: Move to Proton
+        run: xvfb-run -a ~/.local/bin/touchdesigner update --runner proton --non-interactive
+      - name: Check both installs
+        run: |
+          set -x
+          base=~/.local/share/touchdesigner-linux
+          grep -qx proton11 $base/.runner
+          test -f $base/runner/proton
+          test ! -e $base/old-soda/.unfinished
+          for file in "My shows/a b.toe" "My shows/media/clip.mov" users/steamuser/Documents/doc.toe; do
+            grep -qx soda "$base/prefix/drive_c/$file"
+          done
+          diff -rq "$base/prefix/drive_c/Program Files/"TouchDesigner* "$base/old-soda/prefix/drive_c/Program Files/"TouchDesigner*
+          cd /
+          ~/.local/bin/touchdesigner --version
+          TD_BASE_DIR=$base/old-soda ~/.local/bin/touchdesigner --version | grep -q 'Runner: Soda'
+          xvfb-run -a ~/.local/bin/touchdesigner pip --version
+          df -h ~
+
   # ── Real install on Arch, then the AUR package build ──
   # Covers what the unit tests cannot: the pacman path end to end (including
   # enabling [multilib], which is where v1.10.7 and v1.10.8 both failed), then
