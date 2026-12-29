@@ -34,6 +34,7 @@ from .utils import (
     success,
     verify_checksum,
     warning,
+    zstd_works,
 )
 
 RUNNER_SODA = "soda"
@@ -445,7 +446,7 @@ def install_proton_build() -> bool:
         success(f"{PROTON_NAME} already installed")
         return True
 
-    zst = bool(PROTON_ZST_SHA256 and shutil.which("zstd"))
+    zst = bool(PROTON_ZST_SHA256) and zstd_works()
     url = PROTON_URL.removesuffix(".gz") + ".zst" if zst else PROTON_URL
     info(f"Downloading {PROTON_NAME} (~{215 if zst else 370} MB)...")
     ensure_dir(TD_BASE_DIR)

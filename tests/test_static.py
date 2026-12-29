@@ -3234,6 +3234,34 @@ def test_umu_sandbox_profile():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_zstd_mismatch():
+    print("\n── zstd and libzstd versions ──")
+    from unittest import mock
+
+    from td_lib import distro, utils
+
+    # Fedora: the 32-bit packages update libzstd, and zstd only starts with its own version
+    tmp = tempfile.mkdtemp(prefix="td_zstd_")
+    try:
+        with mock.patch.dict(os.environ, {"PATH": tmp}):
+            check("zstd: missing", not utils.zstd_works())
+            for rc in (1, 0):
+                os.chmod(_put(os.path.join(tmp, "zstd"), f"#!/bin/sh\nexit {rc}\n"), 0o755)
+                check(f"zstd: {'does not start' if rc else 'works'}", utils.zstd_works() == (rc == 0))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for label, packages, works, expected in (
+        ("updated with the 32-bit packages", {"zstd", "glibc.x86_64"}, True, ["glibc", "zstd", "libzstd"]),
+        ("repaired when it does not start", {"zstd", "glibc.x86_64", "glibc.i686"}, False, ["zstd", "libzstd"]),
+        ("left alone when nothing is added", {"zstd", "glibc.x86_64", "glibc.i686"}, True, []),
+        ("not asked for when it is not installed", {"glibc.x86_64"}, False, ["glibc"]),
+    ):
+        with mock.patch.object(distro.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(
+                 cmd, int(cmd[-1] not in packages))), \
+             mock.patch.object(distro, "zstd_works", lambda: works):
+            check(f"dnf: zstd {label}", distro._dnf_before_32bit() == expected)
+
+
 def test_aur_package():
     print("\n── AUR package ──")
     from unittest import mock
@@ -4043,10 +4071,10 @@ def test_proton11_runner():
             zst = os.path.join(tmp, "good.tar.zst")
             try:
                 runner.PROTON_ZST_SHA256 = "0" * 64
-                with mock.patch.object(runner.shutil, "which", lambda name, **k: None):
+                with mock.patch.object(runner, "zstd_works", lambda: False):
                     old_runner()
                     downloads.clear()
-                    check("Proton without zstd: the .tar.gz is used",
+                    check("Proton without a working zstd: the .tar.gz is used",
                           quiet(runner.install_proton_build) is True and downloads == [runner.PROTON_URL])
                 if shutil.which("zstd"):
                     subprocess.run(["zstd", "-q", "-o", zst], stdin=subprocess.Popen(["zcat", good], stdout=subprocess.PIPE).stdout, check=True)
@@ -4324,6 +4352,7 @@ def main():
     test_td_installer_formats()
     test_release_version_consistency()
     test_release_notes_script()
+    test_zstd_mismatch()
     test_aur_package()
     test_umu_sandbox_profile()
     test_proton11_runner()

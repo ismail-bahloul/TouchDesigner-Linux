@@ -119,6 +119,17 @@ def print_hr():
 # ── System commands ──────────────────────────────────────────────────────────
 
 
+def zstd_works() -> bool:
+    """False without zstd, or when it does not start.
+
+    It refuses to run with a libzstd of another version, which a partial update leaves.
+    """
+    try:
+        return subprocess.run(["zstd", "--version"], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
 def require_command(cmd: str) -> str | None:
     """Check if a command is available, return its path or None."""
     return shutil.which(cmd)

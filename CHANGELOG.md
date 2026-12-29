@@ -12,6 +12,7 @@ All notable changes to this project are documented here.
 
 - `touchdesigner` ran the wrong installer when another `td-install` was already in `~/.local/bin`
 - The TouchDesigner splash screen had an empty icon in the taskbar
+- Fedora: the install could stop at the Proton step with "incorrect library version"
 
 ## [2.0.0] - 2026-12-28
 
