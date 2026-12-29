@@ -19,7 +19,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The install brings the rest
       - name: Virtual display
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb >/dev/null
@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Distrobox and a virtual display
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb distrobox podman >/dev/null
@@ -106,7 +106,7 @@ jobs:
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chmod 440 /etc/sudoers.d/builder
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Give the workspace to the build user
         run: chown -R builder "$GITHUB_WORKSPACE"
       - name: Install TouchDesigner (pacman path, headless)
@@ -164,7 +164,7 @@ jobs:
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chmod 440 /etc/sudoers.d/builder
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Give the workspace to the build user
         run: chown -R builder "$GITHUB_WORKSPACE"
       - name: Install TouchDesigner (dnf path, headless)
@@ -196,7 +196,7 @@ jobs:
     container:
       image: archlinux:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: .github/scripts/build_aur.sh
 
   distro-detect:
@@ -247,7 +247,7 @@ jobs:
           esac
       # The ref that triggered the run. Cloning the repository here instead
       # tested main on every pull request, never the proposed code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verify distro detection
         run: python3 -c "exec('from td_lib.distro import detect_distro; d = detect_distro(); print(d.distro_name + \" (\" + d.package_manager + \")\")')"
       - name: Validate package lists

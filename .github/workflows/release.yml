@@ -29,7 +29,7 @@ jobs:
       # contains this script), the selected branch on a manual re-publish.
       # Pinning `ref` to the tag here would make re-publishing an old release
       # fail, because tags predating this workflow have no release_notes.py.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag against the code and the changelog
         run: python3 .github/scripts/release_notes.py --check-tag "$TAG"
