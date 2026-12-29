@@ -136,6 +136,9 @@ def ensure_runner_compatible(requested: str) -> None:
     if existing == requested:
         return
     error(f"This install uses {_LABELS[existing]}, not {_LABELS[requested]}.")
+    if requested == RUNNER_PROTON11:
+        info("To move it to Proton and keep your projects and settings: touchdesigner update --runner proton")
+        raise SystemExit(1)
     info("Switching runner needs a fresh prefix. Either:")
     info("  - run 'touchdesigner uninstall' first (this also removes your TD license activation), or")
     info(f"  - install into another directory to keep both: TD_BASE_DIR=~/td-{_LABELS[requested].lower()} touchdesigner install --runner {_LABELS[requested].lower()}")

@@ -15,6 +15,7 @@ from .touchdesigner import discover_installed_versions
 from .utils import (
     KEY_DOWN,
     KEY_UP,
+    OLD_SODA_DIR,
     TD_BASE_DIR,
     Colors,
     error,
@@ -171,13 +172,22 @@ def keep_projects() -> bool:
     TouchDesigner saves on C:'s Desktop by default. Whole folders are moved (Desktop,
     Documents...) so the media next to a project comes along. False if a move failed.
     """
-    drive_c = os.path.join(WINE_PREFIX, "drive_c")
-    users = os.path.join(drive_c, "users")
-    found = [("C", name, os.path.join(drive_c, name)) for name in _projects_in(drive_c, SYSTEM_FOLDERS)]
-    for user in sorted(os.listdir(users)) if os.path.isdir(users) else []:
-        home = os.path.join(users, user)
-        if not os.path.islink(home):
-            found += [(user, name, os.path.join(home, name)) for name in _projects_in(home, {"appdata"})]
+    found = []
+    # The Soda install kept by the move to Proton may have been used since
+    for prefix, label in ((WINE_PREFIX, ""), (os.path.join(OLD_SODA_DIR, "prefix"), "old-soda")):
+        drive_c = os.path.join(prefix, "drive_c")
+        users = os.path.join(drive_c, "users")
+        found += [
+            (os.path.join(label, "C"), name, os.path.join(drive_c, name))
+            for name in _projects_in(drive_c, SYSTEM_FOLDERS)
+        ]
+        for user in sorted(os.listdir(users)) if os.path.isdir(users) else []:
+            home = os.path.join(users, user)
+            if not os.path.islink(home):
+                found += [
+                    (os.path.join(label, user), name, os.path.join(home, name))
+                    for name in _projects_in(home, {"appdata"})
+                ]
     if not found:
         return True
 
@@ -201,7 +211,7 @@ def keep_projects() -> bool:
 OUR_FILES = (
     "prefix", "prefix.broken*", "runner", "runner.new", "runner.old", "source", "source-tmp", "source.tar.gz",
     "umu", "umu.tar*", "logs", "backups", "tmp", "winetricks*", "lucon.ttf*", "wine_ui_fixes.tox",
-    "TouchDesigner.svg", "toe.svg", "tox.svg", "proton11.env", "proton11.user.env", ".runner",
+    "old-soda", "TouchDesigner.svg", "toe.svg", "tox.svg", "proton11.env", "proton11.user.env", ".runner",
     ".container-mode", ".Xauthority", ".dxvk-version", ".newproject_fix_stamp", "selftest-*",
     "TD-Proton*.tar.*", "soda-runner.tar.xz*", "dxvk.tar.gz*", "nvidia-video-effects-*.exe*", "nvidia-ar-sdk-*.exe*",
 )

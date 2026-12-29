@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `touchdesigner update --runner proton` moves a Soda install to Proton, with your projects, settings and `pip` packages
+
 ## [2.0.1] - 2026-12-29
 
 ### Added

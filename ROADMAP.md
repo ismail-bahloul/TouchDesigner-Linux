@@ -6,7 +6,6 @@ What is left to do. What is already done is in the [changelog](CHANGELOG.md).
 
 - **Reports from machines I don't have:** Intel GPUs, desktop AMD cards, Fedora and Sway. You can help in
   [#59](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/59).
-- **Moving from Soda to Proton with one command**, keeping projects and settings.
 - **Several screens in the Screen Grab TOP on Wayland.** It shows one for now.
 - **Sending our patches upstream** (Wine, DXVK, dxvk-nvapi, GE-Proton), so there is less to carry at each new
   Proton version. See [#31](https://github.com/ismail-bahloul/TouchDesigner-Linux/issues/31).

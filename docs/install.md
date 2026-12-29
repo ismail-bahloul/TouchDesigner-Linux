@@ -54,7 +54,13 @@ curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/m
 ## The old Soda runner
 
 Existing Soda installs keep working, but Soda only gets fixes for serious bugs now.
-[How to move to Proton](runners.md#touchdesigner-proton-the-default-runner). To install Soda anyway:
+To [move to Proton](runners.md#moving-from-soda) with your projects and settings:
+
+```bash
+touchdesigner update --runner proton
+```
+
+To install Soda anyway:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/ismail-bahloul/TouchDesigner-Linux/main/install.sh | bash -s -- --runner soda
