@@ -121,6 +121,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="With --update: keep this version of the installer, do not fetch a newer one",
     )
     opts.add_argument(
+        "--rollback",
+        dest="rollback",
+        action="store_true",
+        help="With update: go back to the Proton build the last update replaced. Run it again to undo",
+    )
+    opts.add_argument(
         "--no-dxvk",
         dest="dxvk",
         action="store_false",
@@ -212,4 +218,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
 
     args = parser.parse_args(argv)
+    if args.rollback:
+        if args.action != "update" or args.runner:
+            parser.error("--rollback goes with update, alone: touchdesigner update --rollback")
+        args.no_self_update = True  # the old build works with this installer, no need to go online
     return args

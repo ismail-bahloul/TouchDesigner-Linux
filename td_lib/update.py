@@ -19,10 +19,12 @@ def run_update(args) -> None:
     put_back_unfinished()
 
     from .runner import (
+        PROTON_NAME,
         RUNNER_NAMES,
         RUNNER_PROTON11,
         ensure_runner_compatible,
         get_runner_kind,
+        installed_proton_version,
         needs_font_fix,
         update_proton_runner,
     )
@@ -50,6 +52,12 @@ def run_update(args) -> None:
     if requested:
         ensure_runner_compatible(requested)
 
+    rollback = getattr(args, "rollback", False)
+    if rollback:
+        from .runner import roll_back_proton
+
+        roll_back_proton()
+
     # 1. Regenerate launcher
     from .launcher import create_launcher_script
 
@@ -76,7 +84,7 @@ def run_update(args) -> None:
     # 4. DXVK (Proton manages its own) / Proton runner scripts
     if proton:
         info("Updating the Proton runner...")
-        update_proton_runner()
+        update_proton_runner(keep_build=rollback)
     else:
         from .wine import install_dxvk
 
@@ -129,7 +137,11 @@ def run_update(args) -> None:
 
     print()
     success("Update Complete")
-    info("TouchDesigner components are up to date!")
+    if rollback and installed_proton_version() != PROTON_NAME:
+        info(f"You stay on {installed_proton_version()} until the next 'touchdesigner update'.")
+        info("To undo it now, run the same command again.")
+    else:
+        info("TouchDesigner components are up to date!")
     if not proton:
         info("You are on the old Soda runner: it only gets fixes for serious bugs now. To move to Proton:")
         info("  touchdesigner update --runner proton")

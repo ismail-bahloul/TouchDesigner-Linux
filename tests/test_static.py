@@ -4215,7 +4215,69 @@ def test_proton11_runner():
             with open(os.path.join(wine.RUNNER_DIR, "version"), "w") as f:
                 f.write(f"1 {runner.PROTON_NAME}\n")
             check("Proton install leaves nothing behind",
-                  not any(n.endswith((".new", ".old")) or ".tar." in n and n.startswith("TD-") for n in os.listdir(tmp)))
+                  not any(n.endswith(".new") or ".tar." in n and n.startswith("TD-") for n in os.listdir(tmp)))
+
+            # ── update --rollback ──
+            version = runner.installed_proton_version
+            old_dir = wine.RUNNER_DIR + ".old"
+
+            def prefix_made_by(build, number):
+                with open(os.path.join(build, "proton"), "w") as f:
+                    f.write(f'x=1\nCURRENT_PREFIX_VERSION="{number}"\n')
+
+            check("Proton upgrade keeps the old build", version(old_dir) == "DAW-GE-Proton11-6c")
+            downloads.clear()
+            quiet(runner.roll_back_proton)
+            check("rollback: back on the old build, the new one is kept",
+                  version() == "DAW-GE-Proton11-6c" and version(old_dir) == runner.PROTON_NAME and not downloads)
+            quiet(lambda: runner.update_proton_runner(keep_build=True))
+            check("rollback: the update that follows does not change the build", version() == "DAW-GE-Proton11-6c")
+            quiet(runner.roll_back_proton)
+            check("rollback twice: back on the new build",
+                  version() == runner.PROTON_NAME and version(old_dir) == "DAW-GE-Proton11-6c")
+            quiet(runner.roll_back_proton)
+            quiet(runner.update_proton_runner)
+            check("update after a rollback: the new build comes back without a download",
+                  version() == runner.PROTON_NAME and version(old_dir) == "DAW-GE-Proton11-6c" and not downloads)
+            prefix_made_by(old_dir, "11.0-100")
+            prefix_made_by(wine.RUNNER_DIR, "12.0-1")
+            check("rollback to an older major Proton is refused",
+                  quiet(runner.roll_back_proton) == "exit" and version() == runner.PROTON_NAME)
+            prefix_made_by(wine.RUNNER_DIR, "GE-11.0-200")
+            quiet(runner.roll_back_proton)
+            check("rollback to an older Proton of the same major works", version() == "DAW-GE-Proton11-6c")
+            real_rename = os.rename
+
+            def no_swap(a, b):
+                if a == old_dir:
+                    raise OSError("disk error")
+                real_rename(a, b)
+
+            with mock.patch.object(runner.os, "rename", no_swap):
+                check("rollback that fails: the current build is put back",
+                      quiet(runner.roll_back_proton) == "exit" and version() == "DAW-GE-Proton11-6c"
+                      and version(old_dir) == runner.PROTON_NAME and not os.path.exists(wine.RUNNER_DIR + ".new"))
+            shutil.rmtree(wine.RUNNER_DIR)
+            quiet(runner.roll_back_proton)
+            check("rollback with no current build: the previous one is used", version() == runner.PROTON_NAME)
+            check("rollback without a previous build is refused",
+                  quiet(runner.roll_back_proton) == "exit" and version() == runner.PROTON_NAME)
+            old_runner()
+            shutil.copytree(wine.RUNNER_DIR, old_dir)
+            os.remove(os.path.join(wine.RUNNER_DIR, "proton"))
+            quiet(runner.install_proton_build)
+            check("a broken build does not replace the kept one",
+                  version() == runner.PROTON_NAME and version(old_dir) == "DAW-GE-Proton11-6c")
+            runner.set_runner_kind(runner.RUNNER_SODA)
+            check("rollback on Soda is refused", quiet(runner.roll_back_proton) == "exit")
+            runner.set_runner_kind(runner.RUNNER_PROTON11)
+            shutil.rmtree(old_dir)
+            from td_lib.cli import parse_args
+
+            args = parse_args(["--update", "--rollback"])
+            check("update --rollback does not go online", args.rollback and args.no_self_update)
+            for bad in (["--rollback"], ["--install", "--rollback"], ["--update", "--rollback", "--runner", "proton"]):
+                check(f"refused: {' '.join(bad)}", quiet(lambda: parse_args(bad)) == "exit")
             zst = os.path.join(tmp, "good.tar.zst")
             try:
                 runner.PROTON_ZST_SHA256 = "0" * 64

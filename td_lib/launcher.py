@@ -189,6 +189,7 @@ Launch TouchDesigner (Wine). Works from the host and from inside the
 Commands:
   install           Install a TouchDesigner version (-v <version>)
   update            Update the installer, the launcher and the fixes
+                    (--rollback: back to the previous Proton build)
   uninstall         Remove a version, or everything
   doctor            Check the system and the install
   selftest          Test rendering inside TD (--quick, --full, --json)
