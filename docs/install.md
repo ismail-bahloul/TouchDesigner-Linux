@@ -80,6 +80,16 @@ On Proton there is nothing to do.
 `touchdesigner update` updates the installer, then the launcher, Proton and the fixes. Your projects, settings and
 license stay. With the AUR package, pacman updates the installer.
 
+If something got worse after an update that changed Proton, go back to the build you had:
+
+```bash
+touchdesigner update --rollback
+```
+
+It takes a few seconds and downloads nothing. Run it again to undo it. You stay on the old build until the next
+`touchdesigner update`. Only the last replaced build is kept (about 1 GB, in `runner.old`), so there is nothing to go
+back to right after a new install.
+
 On an install older than 1.11, run `td-install --update` once to get the `touchdesigner` commands. `td-install`
 and its options still work.
 

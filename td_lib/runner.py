@@ -160,12 +160,12 @@ def choose_runner(requested: str | None) -> str:
     return RUNNER_PROTON11
 
 
-def installed_proton_version() -> str:
-    """Name of the installed Proton build (e.g. "DAW-GE-Proton11-6c"), or ""."""
+def installed_proton_version(build: str = "") -> str:
+    """Name of the installed Proton build (e.g. "DAW-GE-Proton11-6c") or of the one in ``build``, or ""."""
     from .wine import RUNNER_DIR
 
     try:
-        with open(os.path.join(RUNNER_DIR, "version")) as f:
+        with open(os.path.join(build or RUNNER_DIR, "version")) as f:
             return f.read().split()[-1]
     except (OSError, IndexError):
         return ""
@@ -438,15 +438,95 @@ def prefix_in_use(exe: bytes = b"touchdesigner.exe") -> bool:
     return False
 
 
+def _previous_build() -> str:
+    """Where the build replaced by the last update is kept, for ``update --rollback``."""
+    from .wine import RUNNER_DIR
+
+    return RUNNER_DIR + ".old"
+
+
+def _stop_codemeter() -> None:
+    """It stays after TouchDesigner is closed, on the build that is about to move."""
+    if prefix_in_use(b"codemeter.exe"):
+        write_relay_scripts()
+        _kill_prefix_processes()
+
+
+def _swap_builds() -> None:
+    """Exchange the current build and the previous one. All or nothing, unless the computer stops."""
+    from .wine import RUNNER_DIR
+
+    previous, aside = _previous_build(), RUNNER_DIR + ".new"
+    safe_rm(aside)
+    _stop_codemeter()
+    if not os.path.isdir(RUNNER_DIR):
+        os.rename(previous, RUNNER_DIR)
+        return
+    os.rename(RUNNER_DIR, aside)
+    try:
+        os.rename(previous, RUNNER_DIR)
+    except OSError:
+        os.rename(aside, RUNNER_DIR)
+        raise
+    os.rename(aside, previous)
+
+
+def _proton_major(build: str) -> tuple[int, ...] | None:
+    """(11, 0) for a build that makes "11.0-100" prefixes."""
+    try:
+        with open(os.path.join(build, "proton"), encoding="utf-8", errors="replace") as f:
+            found = re.search(r'^CURRENT_PREFIX_VERSION *= *"(?:.*-)?(\d+)\.(\d+)-', f.read(), re.M)
+    except OSError:
+        return None
+    return tuple(map(int, found.groups())) if found else None
+
+
+def roll_back_proton() -> None:
+    """``update --rollback``: go back to the build the last update replaced. Run again, it undoes it."""
+    from .wine import RUNNER_DIR
+
+    if get_runner_kind() != RUNNER_PROTON11:
+        error("--rollback is for the Proton runner, this install is on Soda")
+        raise SystemExit(1)
+    previous = _previous_build()
+    name = installed_proton_version(previous)
+    if not name or not os.path.isfile(os.path.join(previous, "proton")):
+        error("There is no previous Proton build to go back to: the next update that changes Proton keeps one")
+        raise SystemExit(1)
+    # Proton makes the prefix again when it comes from a newer major version: the registry is lost
+    old, new = _proton_major(previous), _proton_major(RUNNER_DIR)
+    if old and new and old < new:
+        error(f"{name} is too old for this install: it would reset its Windows settings and maybe your license")
+        raise SystemExit(1)
+    current = installed_proton_version()
+    try:
+        _swap_builds()
+    except OSError as e:
+        error(f"Could not go back to {name}: {e}")
+        raise SystemExit(1)
+    success(f"Back to {name}" + (f", {current} is kept" if current else ""))
+
+
 def install_proton_build() -> bool:
     """Download, verify and put the pinned Proton build in place. False if it could not.
 
-    An older build is only replaced once the new one is fully extracted.
+    An older build is only replaced once the new one is fully extracted, and it is kept
+    for ``update --rollback``.
     """
     from .wine import RUNNER_DIR
 
     if installed_proton_version() == PROTON_NAME and os.path.isfile(os.path.join(RUNNER_DIR, "proton")):
         success(f"{PROTON_NAME} already installed")
+        return True
+
+    previous = _previous_build()
+    if installed_proton_version(previous) == PROTON_NAME and os.path.isfile(os.path.join(previous, "proton")):
+        try:
+            _swap_builds()  # left by a rollback
+        except OSError as e:
+            error(f"Failed to install the Proton runner: {e}")
+            return False
+        success(f"{PROTON_NAME} installed again")
         return True
 
     zst = bool(PROTON_ZST_SHA256) and zstd_works()
@@ -455,7 +535,8 @@ def install_proton_build() -> bool:
     ensure_dir(TD_BASE_DIR)
     tarball = os.path.join(TD_BASE_DIR, os.path.basename(url))
     staging = RUNNER_DIR + ".new"
-    previous = RUNNER_DIR + ".old"
+    replaced = installed_proton_version()
+    kept = False
     try:
         if not download_file(url, tarball, PROTON_NAME):
             error("Failed to download the Proton runner")
@@ -475,16 +556,17 @@ def install_proton_build() -> bool:
         if not os.path.isfile(os.path.join(staging, "proton")):
             error("Proton runner extraction failed: 'proton' script not found")
             return False
-        safe_rm(previous)
-        if prefix_in_use(b"codemeter.exe"):  # stays after TouchDesigner is closed
-            write_relay_scripts()
-            _kill_prefix_processes()
-        if os.path.isdir(RUNNER_DIR):
+        _stop_codemeter()
+        if os.path.isfile(os.path.join(RUNNER_DIR, "proton")):
+            safe_rm(previous)
             os.rename(RUNNER_DIR, previous)
+            kept = True
+        else:  # nothing worth keeping: a good previous build stays
+            safe_rm(RUNNER_DIR)
         try:
             os.rename(staging, RUNNER_DIR)
         except OSError:
-            if os.path.isdir(previous):
+            if kept:
                 os.rename(previous, RUNNER_DIR)
             raise
     except (OSError, subprocess.CalledProcessError) as e:
@@ -493,8 +575,9 @@ def install_proton_build() -> bool:
     finally:
         safe_rm(tarball)
         safe_rm(staging)
-    safe_rm(previous)
     success(f"{PROTON_NAME} installed")
+    if kept and replaced:
+        info(f"{replaced} is kept (about 1 GB). To go back to it: touchdesigner update --rollback")
     return True
 
 
@@ -821,10 +904,12 @@ def install_nvidia_extras(vfx: bool | None, interactive: bool, ar: bool | None =
             install()
 
 
-def update_proton_runner() -> None:
+def update_proton_runner(keep_build: bool = False) -> None:
     """``update``: move to the pinned Proton build and refresh the relay scripts / env."""
     ensure_umu()
-    if installed_proton_version() != PROTON_NAME and prefix_in_use():
+    if keep_build:  # update --rollback has just chosen it
+        pass
+    elif installed_proton_version() != PROTON_NAME and prefix_in_use():
         warning(f"TouchDesigner is running: close it and run 'touchdesigner update' again to get {PROTON_NAME}")
     elif not install_proton_build():
         warning(f"Keeping {installed_proton_version() or 'the current Proton build'}")

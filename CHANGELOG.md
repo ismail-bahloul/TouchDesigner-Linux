@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `touchdesigner update --rollback` goes back to the Proton build you had before the last update. It works from the next update that changes Proton
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
