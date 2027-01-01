@@ -1822,6 +1822,118 @@ def test_running_touchdesigner_is_left_alone():
             check(f"{name} asks to close it first", code == 1 and not touched and "TouchDesigner is running" in err.getvalue())
 
 
+def test_command_ends_in_the_terminal():
+    print("\n── A command ends in the terminal, the menu comes back to itself ──")
+    import contextlib
+    import importlib.machinery
+    import importlib.util
+    import io
+    from unittest import mock
+
+    path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "td-install"))
+    loader = importlib.machinery.SourceFileLoader("td_install_menu_test", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    with mock.patch.object(sys, "dont_write_bytecode", True):
+        loader.exec_module(mod)
+    from td_lib import container, selfupdate
+
+    def run(argv, picks=(), env=None, uninstalled=True):
+        """What ran, and how many times it waited for Enter."""
+        ran, waits, picks = [], [], list(picks)
+
+        def menu(args):
+            ran.append("menu")
+            if not picks:
+                raise SystemExit(0)
+            args.action = picks.pop(0)
+
+        def self_update(*a, **k):
+            ran.append("menu kept" if os.environ.get(selfupdate.ENV_FROM_MENU) else "menu not kept")
+
+        with mock.patch.multiple(mod, run_install=lambda a: ran.append("install"), run_update=lambda a: ran.append("update"),
+                                 run_uninstall=lambda a: ran.append("uninstall") or uninstalled, _show_menu=menu, setup_logging=lambda *a: None), \
+                mock.patch.object(container, "is_container_install", lambda: False), mock.patch.object(selfupdate, "self_update", self_update), \
+                mock.patch.object(sys, "argv", ["td-install", *argv]), mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO())), \
+                mock.patch("builtins.input", lambda *a: waits.append(1) or ""), mock.patch.dict(os.environ, {"DISPLAY": ":0", **(env or {})}), \
+                contextlib.suppress(SystemExit):
+            mod.main()
+        return ran, len(waits)
+
+    for name in ("install", "uninstall"):
+        check(f"{name}: done, no menu", run([name]) == ([name], 0))
+    check("update: done, no menu", run(["update"]) == (["menu not kept", "update"], 0))
+    check("Back in the uninstall list: done, no menu", run(["uninstall"], uninstalled=False) == (["uninstall"], 0))
+    check("from the menu: back to the menu", run([], ["update", "install"]) == (["menu", "menu kept", "update", "menu", "install", "menu"], 2))
+    check("from the menu, after the installer restarted itself: back to the menu",
+          run(["--update"], env={selfupdate.ENV_FROM_MENU: "1"}) == (["menu kept", "update", "menu"], 1))
+
+
+def test_newer_package():
+    print("\n── A newer AUR package ──")
+    import io
+    import json
+    from unittest import mock
+
+    from td_lib import selfupdate
+
+    here = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+
+    def latest(version, answer=None, package=here):
+        reply = answer if answer is not None else json.dumps({"results": [{"Version": version}]}).encode()
+        opened = mock.Mock(side_effect=lambda *a, **k: io.BytesIO(reply)) if answer is not OSError else mock.Mock(side_effect=OSError)
+        with mock.patch.object(selfupdate, "PACKAGE_DIR", package), mock.patch.object(selfupdate.urllib.request, "urlopen", opened):
+            return selfupdate.newer_package("2.9.0"), opened.called
+
+    check("newer: its version", latest("2.10.0-1") == ("2.10.0", True))
+    check("same or older: nothing", latest("2.9.0-2")[0] is None and latest("2.8.9-1")[0] is None)
+    check("offline or a strange answer: nothing", all(latest("", a)[0] is None for a in (OSError, b"<html>", b'{"results": []}', b"[]")))
+    check("not the package: the AUR is not asked", latest("2.10.0-1", package="/usr/share/other") == (None, False))
+
+
+def test_lucida_console_once():
+    print("\n── Lucida Console is installed once ──")
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import wine
+
+    with tempfile.TemporaryDirectory() as tmp:
+        src, prefix = os.path.join(tmp, "lucon.ttf"), os.path.join(tmp, "prefix")
+        dest, reg = os.path.join(prefix, "drive_c", "windows", "Fonts", "lucon.ttf"), os.path.join(prefix, "system.reg")
+        os.makedirs(os.path.dirname(dest))
+        fonts = "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1798801696\n"
+        entry = '"Lucida Console (TrueType)"="lucon.ttf"\n'
+
+        def put(path, text):
+            with open(path, "w") as f:
+                f.write(text)
+
+        def wine_runs():
+            calls = []
+            with mock.patch.object(wine, "WINE_PREFIX", prefix), mock.patch.object(wine, "_lucida_font_src", lambda: src), \
+                    mock.patch.object(wine, "_wine_env", lambda: {"wine64": "wine64", "env": {}}), \
+                    mock.patch.object(wine, "_kill_wineserver", lambda: calls.append("kill")), \
+                    mock.patch.object(wine, "run_optional", lambda cmd, **k: calls.append(cmd[2]) or mock.Mock(returncode=0, stdout="Lucida Console")), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                done = wine.install_lucida_console()
+            return calls if done else None
+
+        full = ["kill", "add", "query"]
+        put(src, "font")
+        put(reg, fonts + entry)
+        check("no font file: installed", wine_runs() == full)
+        check("already there: Wine is not started", wine_runs() == [])
+        put(src, "new font")
+        check("our font changed: installed again", wine_runs() == full)
+        put(reg, fonts + "\n[Software\\\\Other] 1\n" + entry)
+        check("no registry entry: installed again", wine_runs() == full)
+        put(reg, fonts + entry)
+        os.remove(dest)
+        os.symlink(src, dest)
+        check("a link to Proton's own file is replaced", wine_runs() == full and not os.path.islink(dest))
+
+
 def test_menu_keys():
     print("\n── Menu keys ──")
     import pty
@@ -3028,9 +3140,9 @@ def test_self_update():
     src = open(os.path.join(repo, "td-install")).read()
     check(
         "td-install refreshes itself before re-entering the container",
-        "_self_update(args)" in src and src.index("_self_update(args)") < src.index("is_container_install()"),
+        "_self_update(args, from_menu)" in src and src.index("_self_update(args, from_menu)") < src.index("is_container_install()"),
     )
-    check("td-install refreshes itself when update is picked from the menu", src.count("_self_update(args)\n") == 2)
+    check("td-install refreshes itself when update is picked from the menu", src.count("_self_update(args, from_menu)\n") == 2)
 
 
 def test_td_installer_formats():
@@ -4565,6 +4677,9 @@ def main():
     test_editor_preference()
     test_update_without_install()
     test_running_touchdesigner_is_left_alone()
+    test_command_ends_in_the_terminal()
+    test_newer_package()
+    test_lucida_console_once()
     test_menu_keys()
     test_default_apps_file()
     test_launcher_opens_project()

@@ -7,6 +7,12 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - "NVIDIA Driver Error: An error occured trying to output to a Window" when the desktop froze for more than 5 seconds. TouchDesigner now waits for it to come back
+- AUR: `touchdesigner update` said that everything was up to date when a newer package was out. It now tells you to update the package
+
+### Changed
+
+- `touchdesigner install`, `update` and `uninstall` end in the terminal instead of opening the menu
+- `touchdesigner update` no longer installs the mono font again when it is already there
 
 ## [2.2.0] - 2027-01-01
 

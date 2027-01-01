@@ -4,7 +4,7 @@ import os
 import sys
 
 from . import __version__
-from .utils import error, info, install_command, print_banner, success
+from .utils import error, info, install_command, print_banner, success, warning
 
 
 def run_update(args) -> None:
@@ -15,6 +15,7 @@ def run_update(args) -> None:
     info("Starting TouchDesigner update...\n")
 
     from .migrate import move_to_proton, put_back_unfinished
+    from .selfupdate import newer_package
 
     put_back_unfinished()
 
@@ -63,7 +64,6 @@ def run_update(args) -> None:
 
     info("Regenerating launcher script...")
     create_launcher_script()
-    success("Launcher updated")
 
     # 2. Icons
     from .desktop import install_icons
@@ -95,9 +95,7 @@ def run_update(args) -> None:
     # 4b. Lucida Console mono font (fixes existing prefixes that lack it)
     from .wine import install_lucida_console
 
-    info("Installing Lucida Console mono font...")
-    if install_lucida_console():
-        success("Lucida Console font updated")
+    install_lucida_console()
 
     # 5. Font fix (touchdesigner-proton does not need it)
     if needs_font_fix():
@@ -132,7 +130,6 @@ def run_update(args) -> None:
     # 9. Update native editor support
     from .editor import setup_native_editor
 
-    info("Updating native external editor support...")
     setup_native_editor()
 
     print()
@@ -140,6 +137,9 @@ def run_update(args) -> None:
     if rollback and installed_proton_version() != PROTON_NAME:
         info(f"You stay on {installed_proton_version()} until the next 'touchdesigner update'.")
         info("To undo it now, run the same command again.")
+    elif newer := None if rollback else newer_package(__version__):
+        warning(f"TouchDesigner-Linux {newer} is available, you have {__version__}.")
+        info("Update the package (paru -Syu or yay -Syu), then run 'touchdesigner update' again.")
     else:
         info("TouchDesigner components are up to date!")
     if not proton:
