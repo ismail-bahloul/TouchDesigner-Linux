@@ -93,6 +93,12 @@ back to right after a new install.
 On an install older than 1.11, run `td-install --update` once to get the `touchdesigner` commands. `td-install`
 and its options still work.
 
+## Several versions
+
+`touchdesigner install -v <version>` adds a version next to the ones you have. `.toe` files open in the latest one. To
+use another one, right-click the file > Open With, each version is in the list. You can also make it the default there,
+updates keep your choice.
+
 ## Uninstall
 
 A full uninstall also removes your TouchDesigner license activation (`ins*.dat`), so you have to enter your key

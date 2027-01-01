@@ -1864,6 +1864,35 @@ def test_default_apps_file():
     done = "[Default Applications]\n" + ours + "x=y"
     check("nothing changes the second time", _add_default_apps(done) == done)
 
+    # A version chosen with "Open With", then an update
+    import contextlib
+    import io
+    from unittest import mock
+
+    from td_lib import desktop
+
+    with tempfile.TemporaryDirectory() as home:
+        apps, config = os.path.join(home, "apps"), os.path.join(home, ".config", "mimeapps.list")
+        picked = "[Default Applications]\napplication/x-touchdesigner-toe=touchdesigner-2025.1000.desktop;\n"
+        _put(config, picked)
+        _put(os.path.join(apps, "touchdesigner-2025.1000.desktop"), "x")
+
+        def update():
+            with (mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(desktop, "APPLICATIONS_DIR", apps),
+                  mock.patch.object(desktop, "register_mime_types", lambda: None),
+                  mock.patch.object(desktop.shutil, "which", lambda n: None),
+                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+                desktop.associate_files()
+            with open(config) as f:
+                return f.read().splitlines()
+
+        check("update keeps the version chosen for .toe", update() == [
+            "[Default Applications]", "application/x-touchdesigner-tox=touchdesigner-file.desktop",
+            "application/x-touchdesigner-toe=touchdesigner-2025.1000.desktop;"])
+        os.remove(os.path.join(apps, "touchdesigner-2025.1000.desktop"))
+        check("once that version is removed, .toe goes back to the latest one",
+              update()[1] == "application/x-touchdesigner-toe=touchdesigner-file.desktop")
+
 
 def test_launcher_opens_project():
     """Soda: the font fix is added without touching the files next to the project"""
@@ -2798,11 +2827,16 @@ def test_uninstall_one_version():
             _put(os.path.join(apps, "touchdesigner.desktop"), "main")
             desktop.create_versioned_shortcuts("icon")
             before = len(os.listdir(apps)), len(os.listdir(desk))
+            with open(os.path.join(apps, "touchdesigner-2025.1000.desktop")) as f:
+                entry = f.read()
 
             roots = {v: r for r, v in touchdesigner.discover_installed_versions()}
             removed = cleanup.uninstall_selected_versions([roots["2025.1000"]])
 
         check("versioned shortcuts were created first", before == (4, 3))
+        check('each version is in "Open With" for .toe and .tox',
+              'TouchDesigner 2025.1000/bin/TouchDesigner.exe" %u\n' in entry
+              and "MimeType=application/x-touchdesigner-toe;application/x-touchdesigner-tox;\n" in entry)
         check("one version removed", removed == 1)
         check("the whole version folder is gone, the others stay",
               sorted(os.listdir(programs)) == ["TouchDesigner 2025.2000", "TouchDesigner 2025.3000"])

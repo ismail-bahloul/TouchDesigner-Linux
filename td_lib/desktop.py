@@ -16,6 +16,8 @@ from .utils import (
 )
 from .wine import WINE_PREFIX
 
+MIME_TYPES = "application/x-touchdesigner-toe;application/x-touchdesigner-tox;"
+
 # ── Paths ────────────────────────────────────────────────────────────────────
 
 DESKTOP_DIR = os.path.expanduser(
@@ -191,12 +193,14 @@ def create_versioned_shortcuts(icon_path: str) -> None:
         app_file = os.path.join(
             APPLICATIONS_DIR, f"touchdesigner-{safe_version}.desktop"
         )
+        # Listed in "Open With" on a .toe or .tox, to choose the version
         _write_desktop_file(
             app_file,
             icon_path,
-            exec_cmd,
+            f"{exec_cmd} %u",
             name=label,
             comment=f"Version {version}",
+            mime_types=MIME_TYPES,
         )
 
     _update_desktop_database()
@@ -209,6 +213,7 @@ def _write_desktop_file(
     name: str = "TouchDesigner",
     comment: str = "Real-time visual development platform",
     wm_class: str = "",
+    mime_types: str = "",
 ) -> None:
     """Write a .desktop file."""
     content = (
@@ -225,6 +230,8 @@ def _write_desktop_file(
     )
     if wm_class:
         content += f"StartupWMClass={wm_class}\n"
+    if mime_types:
+        content += f"MimeType={mime_types}\n"
     with open(path, "w") as f:
         f.write(content)
     os.chmod(path, 0o755)
@@ -284,11 +291,29 @@ def register_mime_types() -> None:
         )
 
 
-def _add_default_apps(content: str) -> str:
+def _chosen_versions(content: str) -> list[str]:
+    """Which of .toe and .tox the user gave to one of the installed versions ("Open With", always)."""
+    chosen = []
+    section = ""
+    for line in map(str.strip, content.splitlines()):
+        if line.startswith("["):
+            section = line
+            continue
+        key, _, apps = line.partition("=")
+        kind = key.strip().removeprefix("application/x-touchdesigner-")
+        app = apps.split(";")[0].strip()
+        if (section == "[Default Applications]" and kind in ("toe", "tox")
+                and re.fullmatch(r"touchdesigner-[\w.-]+\.desktop", app) and app != "touchdesigner-file.desktop"
+                and os.path.isfile(os.path.join(APPLICATIONS_DIR, app))):
+            chosen.append(kind)
+    return chosen
+
+
+def _add_default_apps(content: str, kinds: tuple[str, ...] | list[str] = ("toe", "tox")) -> str:
     """Add .toe and .tox to the [Default Applications] section of a mimeapps.list."""
     lines = content.splitlines()
     missing = [
-        line for kind in ("toe", "tox")
+        line for kind in kinds
         if (line := f"application/x-touchdesigner-{kind}=touchdesigner-file.desktop") not in [x.strip().rstrip(";") for x in lines]
     ]
     if not missing:
@@ -314,42 +339,37 @@ def associate_files() -> None:
             "Type=Application\n"
             "Name=TouchDesigner\n"
             f"Exec={LAUNCHER_PATH} %u\n"
-            "MimeType=application/x-touchdesigner-toe;application/x-touchdesigner-tox;\n"
+            f"MimeType={MIME_TYPES}\n"
             "NoDisplay=true\n"
             "Icon=TouchDesigner\n"
             "StartupNotify=true\n"
             "Categories=Graphics;\n"
         )
 
+    mimeapps = os.path.expanduser("~/.config/mimeapps.list")
+
+    def read_mimeapps() -> str:
+        if not os.path.isfile(mimeapps):
+            return ""
+        with open(mimeapps, encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+
+    # A version chosen in the file manager stays the default
+    chosen = _chosen_versions(read_mimeapps())
+    kinds = [kind for kind in ("toe", "tox") if kind not in chosen]
+
     # Set default application via xdg-mime
     if shutil.which("xdg-mime"):
-        subprocess.run(
-            [
-                "xdg-mime",
-                "default",
-                "touchdesigner-file.desktop",
-                "application/x-touchdesigner-toe",
-            ],
-            capture_output=True,
-        )
-        subprocess.run(
-            [
-                "xdg-mime",
-                "default",
-                "touchdesigner-file.desktop",
-                "application/x-touchdesigner-tox",
-            ],
-            capture_output=True,
-        )
+        for kind in kinds:
+            subprocess.run(
+                ["xdg-mime", "default", "touchdesigner-file.desktop", f"application/x-touchdesigner-{kind}"],
+                capture_output=True,
+            )
 
     # GNOME/Wayland fallback: write directly to mimeapps.list
-    mimeapps = os.path.expanduser("~/.config/mimeapps.list")
     ensure_dir(os.path.dirname(mimeapps))
-    content = ""
-    if os.path.isfile(mimeapps):
-        with open(mimeapps, encoding="utf-8", errors="surrogateescape") as f:
-            content = f.read()
-    updated = _add_default_apps(content)
+    content = read_mimeapps()
+    updated = _add_default_apps(content, kinds)
     if updated != content:
         with open(mimeapps, "w", encoding="utf-8", errors="surrogateescape") as f:
             f.write(updated)
