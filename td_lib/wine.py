@@ -1,6 +1,7 @@
 """Wine runner download, prefix setup, winetricks, and DXVK installation."""
 
 import contextlib
+import filecmp
 import os
 import shutil
 import subprocess
@@ -466,6 +467,8 @@ _REPO_ASSETS_URL = (
 # name is "Lucida Console" (generated from DejaVu Sans Mono, Assets/lucon.ttf)
 # into the prefix fixes both the error and the blank mono text.
 LUCIDA_REGKEY = "HKLM\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"
+# The same key, as written in system.reg
+LUCIDA_REG_SECTION = r"[Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts]"
 
 
 def _lucida_font_src() -> str | None:
@@ -496,13 +499,30 @@ def _lucida_font_src() -> str | None:
     return None
 
 
+def _lucida_console_ready(src: str) -> bool:
+    """True when the prefix already has this font file and its registry entry."""
+    dest = os.path.join(WINE_PREFIX, "drive_c", "windows", "Fonts", "lucon.ttf")
+    try:
+        if os.path.islink(dest) or not filecmp.cmp(src, dest, shallow=False):
+            return False
+        with open(os.path.join(WINE_PREFIX, "system.reg"), encoding="utf-8", errors="replace") as f:
+            in_fonts = False
+            for line in f:
+                if line.startswith("["):
+                    in_fonts = line.startswith(LUCIDA_REG_SECTION)
+                elif in_fonts and line.startswith('"Lucida Console (TrueType)"="lucon.ttf"'):
+                    return True
+    except OSError:
+        pass
+    return False
+
+
 def install_lucida_console() -> bool:
     """Install the "Lucida Console" mono font into the Wine prefix.
 
     Fixes TouchDesigner's "Error Loading Default Mono Font" and the resulting
-    blank mono text on prefixes that only have corefonts. Idempotent: re-running
-    it refreshes the font file and registry entry. Returns True when installed
-    and verified.
+    blank mono text on prefixes that only have corefonts. Nothing is done when it
+    is already there. Returns True when installed and verified.
     """
     fonts_dir = os.path.join(WINE_PREFIX, "drive_c", "windows", "Fonts")
     if not os.path.isdir(fonts_dir):
@@ -514,6 +534,11 @@ def install_lucida_console() -> bool:
         warning("Could not obtain lucon.ttf; skipping Lucida Console install")
         return False
 
+    if _lucida_console_ready(src):
+        success("Lucida Console font already installed")
+        return True
+
+    info("Installing Lucida Console mono font...")
     env = _wine_env()
     # Kill a running wineserver so it can't flush stale state over our reg add.
     _kill_wineserver()

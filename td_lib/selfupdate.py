@@ -10,10 +10,12 @@ manager, and a developer's own clone is never changed behind their back. Any fai
 (no git, offline, not our repository) keeps the current version and the update goes on.
 """
 
+import json
 import os
 import shutil
 import subprocess
 import sys
+import urllib.request
 
 from .utils import TD_BASE_DIR, info, success, warning
 
@@ -21,6 +23,10 @@ from .utils import TD_BASE_DIR, info, success, warning
 ENV_DONE = "TD_SELF_UPDATED"
 DEFAULT_INSTALL_DIR = os.path.expanduser("~/.local/share/touchdesigner-linux")
 REPO_NAME = "ismail-bahloul/TouchDesigner-Linux"
+PACKAGE_DIR = "/usr/share/touchdesigner-linux"
+AUR_INFO_URL = "https://aur.archlinux.org/rpc/v5/info?arg[]=touchdesigner-linux"
+# Set when update was picked from the menu, so the restarted installer goes back to it
+ENV_FROM_MENU = "TD_FROM_MENU"
 
 
 def cache_clone_dir(script_dir: str) -> str | None:
@@ -31,6 +37,23 @@ def cache_clone_dir(script_dir: str) -> str | None:
     if real not in caches or not os.path.isdir(os.path.join(real, ".git")):
         return None
     return real
+
+
+def newer_package(current: str) -> str | None:
+    """The version on the AUR when this installer is the AUR package and is older; else None."""
+    if os.path.dirname(os.path.dirname(os.path.realpath(__file__))) != PACKAGE_DIR:
+        return None
+    try:
+        with urllib.request.urlopen(AUR_INFO_URL, timeout=5) as response:
+            latest = json.load(response)["results"][0]["Version"].split("-")[0]
+        newer = _numbers(latest) > _numbers(current)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return None  # offline, or the AUR is down
+    return latest if newer else None
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
 
 
 def _git(repo: str, *args: str, timeout: int = 60) -> subprocess.CompletedProcess:

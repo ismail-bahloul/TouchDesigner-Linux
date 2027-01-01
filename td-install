@@ -92,11 +92,16 @@ def main():
         print(f"td-install {__version__}")
         return
 
+    # Set when this is the installer that an update from the menu has restarted
+    from td_lib.selfupdate import ENV_FROM_MENU
+
+    from_menu = bool(os.environ.pop(ENV_FROM_MENU, ""))
+
     # An update first refreshes the installer cache and restarts with the new code,
     # so fixes made since the install reach the update (before the container
     # re-entry: the container runs the same shared clone)
     if args.action == "update":
-        _self_update(args)
+        _self_update(args, from_menu)
 
     # ── Container mode (Distrobox) ──
     # The marker left by a container install makes every later command re-enter
@@ -153,7 +158,7 @@ def main():
 
         sys.exit(run_dpi(args.dpi))
 
-    # Main menu loop
+    # Main menu loop. An action given on the command line ends there instead.
     while True:
         # Show interactive menu if no action specified
         if args.action is None:
@@ -161,25 +166,27 @@ def main():
                 args.action = "install"
             else:
                 _show_menu(args)
+                from_menu = True
+        one_shot = args.non_interactive or not from_menu
 
         match args.action:
             case "install":
                 run_install(args)
                 args.action = None
-                if args.non_interactive:
+                if one_shot:
                     break
             case "update":
-                _self_update(args)
+                _self_update(args, from_menu)
                 run_update(args)
                 args.action = None
-                if args.non_interactive:
+                if one_shot:
                     break
             case "uninstall":
                 did_uninstall = run_uninstall(args)
                 args.action = None
                 # Checked first: without a menu to go back to, the loop would
                 # fall back to its default action and start an install
-                if args.non_interactive:
+                if one_shot:
                     break
                 if not os.path.exists(__file__):
                     break  # a full uninstall removed this installer too: no menu to go back to
@@ -189,7 +196,7 @@ def main():
                 break
 
         # Pause before returning to menu so user can read output
-        if args.action is None and not args.non_interactive:
+        if args.action is None:
             try:
                 input("\nPress Enter to return to menu... ")
             except (EOFError, KeyboardInterrupt):
@@ -197,9 +204,9 @@ def main():
                 break
 
 
-def _self_update(args):
+def _self_update(args, from_menu=False):
     """Refresh the cached installer and restart it with ``--update`` if it changed."""
-    from td_lib.selfupdate import self_update
+    from td_lib.selfupdate import ENV_FROM_MENU, self_update
 
     if getattr(args, "self_update_checked", False):
         return
@@ -207,7 +214,10 @@ def _self_update(args):
     argv = list(sys.argv[1:])
     if "--update" not in argv:
         argv.append("--update")  # picked from the menu
+    if from_menu:
+        os.environ[ENV_FROM_MENU] = "1"
     self_update(argv, os.path.abspath(__file__), disabled=args.no_self_update)
+    os.environ.pop(ENV_FROM_MENU, None)
 
 
 def _show_menu(args):
