@@ -1346,6 +1346,7 @@ def test_launcher_script():
 
         check("WAYLAND_DISPLAY cleared", 'export WAYLAND_DISPLAY=""' in content)
         check("GL YIELD = USLEEP", 'export __GL_YIELD="USLEEP"' in content)
+        check("Waits longer for a frozen desktop", 'export TOUCH_LONG_WINDOW_TIMEOUT="${TOUCH_LONG_WINDOW_TIMEOUT-1}"' in content)
         check("KMP_AFFINITY=disabled", 'KMP_AFFINITY="disabled"' in content)
         check("CodeMeter auto-start present", "CodeMeter.exe" in content)
         check("PYTHONPATH set for user site", 'PYTHONPATH' in content and 'steamuser' in content)
