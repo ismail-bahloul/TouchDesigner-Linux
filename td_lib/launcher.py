@@ -315,6 +315,9 @@ WINE_BIN="$(dirname "$WINE64_BIN")"
 
 export WAYLAND_DISPLAY=""
 export __GL_YIELD="USLEEP"
+# TouchDesigner shows "NVIDIA Driver Error" when the desktop draws nothing for 5 s.
+# This is its own option to wait longer.
+export TOUCH_LONG_WINDOW_TIMEOUT="${{TOUCH_LONG_WINDOW_TIMEOUT-1}}"
 export KMP_AFFINITY="disabled"  # Fixes Intel OpenMP (torch) under Wine TkG
 # TouchDesigner's Python is a Windows one: Linux paths (ROS, Houdini...) would only break it
 case "${{PYTHONPATH:-}}" in

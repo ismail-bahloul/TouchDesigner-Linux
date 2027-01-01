@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- "NVIDIA Driver Error: An error occured trying to output to a Window" when the desktop froze for more than 5 seconds. TouchDesigner now waits for it to come back
+
 ## [2.2.0] - 2027-01-01
 
 ### Added
