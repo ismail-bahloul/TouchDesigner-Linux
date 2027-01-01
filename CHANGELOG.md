@@ -12,6 +12,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - `touchdesigner update` no longer changes the version you chose to open `.toe` files
+- KDE: TouchDesigner could open behind the panel, with a title bar button missing, after the screen scale was changed
 
 ## [2.1.0] - 2026-12-29
 

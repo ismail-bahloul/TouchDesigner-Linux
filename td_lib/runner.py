@@ -50,14 +50,14 @@ PROTON11_USER_ENV_FILE = os.path.join(TD_BASE_DIR, "proton11.user.env")
 
 # ── Pinned artifacts ─────────────────────────────────────────────────────────
 
-PROTON_NAME = "TD-Proton11-19-3"
+PROTON_NAME = "TD-Proton11-19-4"
 PROTON_URL = (
     "https://github.com/ismail-bahloul/touchdesigner-proton/releases/download/"
     f"{PROTON_NAME}/{PROTON_NAME}.tar.gz"
 )
-PROTON_SHA256 = "74ed8895041892e833fdfcfbe6bd0b0aba3aeb8c45b1848f8c23fd1608f1dc34"
+PROTON_SHA256 = "0aa458fc7a0c9d904504d5c83c9886360cc69b435c9128343ba96df04ec48c17"
 # Same files compressed with zstd, 40% smaller. Empty when the release has no such file.
-PROTON_ZST_SHA256 = "6807bbcee17eb920488596d25bc189ee9c45e1efed651d51debf14527d1ae172"
+PROTON_ZST_SHA256 = "ae5d8d69ba330a46a38115738148b3103af04a310e9037f59ef482b8b7afaa11"
 
 # umu-launcher's portable build (one Python file), used when the system has no umu-run
 UMU_VERSION = "1.4.4"
