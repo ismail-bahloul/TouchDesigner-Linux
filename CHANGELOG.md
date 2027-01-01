@@ -7,6 +7,11 @@ All notable changes to this project are documented here.
 ### Added
 
 - `touchdesigner update --rollback` goes back to the Proton build you had before the last update. It works from the next update that changes Proton
+- With several TouchDesigner versions installed, right-click a `.toe` > Open With lists each of them. If you already have several, run `touchdesigner update` once
+
+### Fixed
+
+- `touchdesigner update` no longer changes the version you chose to open `.toe` files
 
 ## [2.1.0] - 2026-12-29
 
